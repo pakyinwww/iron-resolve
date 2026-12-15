@@ -13,7 +13,7 @@ export const en = {
     mainTitleZh: 'IRON RESOLVE',
     mainTitleEn: '鐵血決斷',
     subtitle:
-      'Four Powers · 44 Strategic Ports · Fleet Command · Land and Sea Logistics',
+      'Five Powers · 47 Strategic Ports · Fleet Command · Land and Sea Logistics',
     selectScenario: 'Select Scenario',
     scenarioCount: '{{count}} SCENARIOS',
     selectFaction: 'Select Naval Power',
@@ -22,6 +22,12 @@ export const en = {
     footerFeatures:
       'Daily real-time simulation, supply convoys, high command councils, alt-history super-ships & phased naval battles',
     factionCards: {
+      USSR: {
+        title: 'Soviet Navy (USSR)',
+        tag: 'Allies · Red Star',
+        desc: 'Defend the Arctic route and contest the Baltic. Japan and the USSR remain neutral toward each other.',
+        altDesc: 'Lead Sovetsky Soyuz in the Arctic and face Japan in the Far East.',
+      },
       IJN: {
         title: 'Imperial Japanese Navy (IJN)',
         tag: 'Axis · Rising Sun',
@@ -45,6 +51,7 @@ export const en = {
     },
   },
   factions: {
+    USSR: { name: 'Soviet Navy', shortName: 'USSR', flagLabel: 'Red Star' },
     IJN: {
       name: 'Imperial Japanese Combined Fleet',
       shortName: 'Japan IJN',
@@ -130,6 +137,7 @@ export const en = {
     councilBtn: {
       IJN: 'Convene Imperial Council',
       KMS: 'Convene OKW Summit',
+      USSR: 'Convene State Defence Committee',
       RN: 'Convene Imperial Defense',
       USN: 'Convene Joint Chiefs',
     },
@@ -288,6 +296,7 @@ export const en = {
     headers: {
       IJN: 'Q{{quarter}} · Imperial General HQ Council',
       KMS: 'Q{{quarter}} · Oberkommando der Wehrmacht (OKW)',
+      USSR: 'Q{{quarter}} · State Defence Committee',
       RN: 'Q{{quarter}} · Committee of Imperial Defence',
       USN: 'Q{{quarter}} · Joint Chiefs of Staff Conference',
     },
@@ -313,6 +322,7 @@ export const en = {
       IJN: '[Q{{quarter}} Imperial HQ Council] The Army General Staff demands priority for the continental front. Fight for shipbuilding and oil quotas for the Navy!',
       KMS: '[Q{{quarter}} OKW Summit] The Heer and Luftwaffe are competing for steel and synthetic oil. Secure Plan Z and U-Boat funding for the Kriegsmarine!',
       USN: '[Q{{quarter}} Joint Chiefs Conference] The European theater and Army Air Forces seek industrial priority. Secure maximum funding for the US Navy!',
+      USSR: '[Q{{quarter}} State Defence Committee] Secure funding for Arctic convoys and Baltic ports.',
       RN: '[Q{{quarter}} Imperial Defence Committee] Home air defense and North Africa are draining coffers. Secure Atlantic and Far East fleet budgets for the Royal Navy!',
     },
     logs: {
@@ -431,7 +441,7 @@ export const en = {
       title: '1943.09 Iron Resolve',
       subtitle: 'Alt-History: Super-Yamato · H-44 · Montana · Lion',
       description:
-        'An alt-history naval apocalypse! All four powers deploy ultimate super-weapons: 51cm Super-Yamato, H-44 & Type XXI U-Boats, Montana-class, Lion-class, and carrier jet wings!',
+        'An alt-history naval apocalypse! All five powers deploy ultimate super-weapons: 51cm Super-Yamato, H-44 & Type XXI U-Boats, Montana-class, Lion-class, Sovetsky Soyuz, and carrier jet wings!',
       difficultyLabel: 'Alt-History Epic',
     },
   },
@@ -470,10 +480,15 @@ export const en = {
     },
     ord_3: {
       name: 'Alt-History: Super-Battleship Program',
-      description: 'Unlocks Super-Yamato, H-44, Montana-class, and Lion-class super-battleships!',
+      description: 'Unlocks Super-Yamato, H-44, Montana-class, Lion-class and Sovetsky Soyuz-class super-battleships!',
     },
   },
   blueprints: {
+    ussr_kirov: { name: 'Kirov-class Light Cruiser', className: 'Kirov Class' },
+    ussr_gnevny: { name: 'Gnevny-class Destroyer', className: 'Gnevny Class' },
+    ussr_shchuka: { name: 'Shchuka-class Submarine', className: 'Shchuka Class' },
+    ussr_tanker: { name: 'Moskva-class Oiler', className: 'Moskva Class' },
+    ussr_sovetsky: { name: 'Sovetsky Soyuz-class Battleship', className: 'Sovetsky Soyuz Class' },
     ijn_yamato: { name: 'Yamato-class Battleship', className: 'Yamato-class' },
     ijn_nagato: { name: 'Nagato-class Battleship', className: 'Nagato-class' },
     ijn_shokaku: { name: 'Shokaku-class Fleet Carrier', className: 'Shokaku-class' },
@@ -514,6 +529,9 @@ export const en = {
     rn_lion: { name: 'Lion-class Super-Battleship', className: 'Lion-class' },
   },
   admirals: {
+    golovko: { name: 'Arseny Golovko', rank: 'Northern Fleet Commander', bio: 'Protects Arctic convoys and Murmansk.' },
+    tributs: { name: 'Vladimir Tributs', rank: 'Baltic Fleet Commander', bio: 'Commands the Baltic Fleet from Leningrad.' },
+    yumashev: { name: 'Ivan Yumashev', rank: 'Pacific Fleet Commander', bio: 'Oversees training and coastal defence in the Far East.' },
     yamamoto: {
       name: 'Isoroku Yamamoto',
       rank: 'C-in-C Combined Fleet',
@@ -616,6 +634,9 @@ export const en = {
     },
   },
   bases: {
+    murmansk: { name: 'Murmansk', region: 'Arctic' },
+    leningrad: { name: 'Leningrad', region: 'Baltic Sea' },
+    vladivostok: { name: 'Vladivostok', region: 'Far East' },
     bergen: { name: 'Bergen', region: 'Western Norway' },
     narvik: { name: 'Narvik', region: 'Northern Norway' },
     tripoli: { name: 'Tripoli', region: 'Libya' },
@@ -662,6 +683,9 @@ export const en = {
     rio: { name: 'Rio de Janeiro', region: 'South Atlantic' },
   },
   fleets: {
+    ussr_f1: 'Northern Fleet',
+    ussr_f2: 'Baltic Fleet',
+    ussr_f3: 'Soviet Pacific Fleet',
     ijn_f1: '1st Carrier Strike Force',
     ijn_f2: 'Combined Fleet Main Body',
     ijn_f3: 'Southern Expeditionary Fleet',
@@ -677,6 +701,13 @@ export const en = {
     rn_f3: 'Eastern Indian Ocean Fleet',
   },
   ships: {
+    蘇聯號: 'Sovetsky Soyuz',
+    雷鳴號: 'Gremyashchy',
+    粉碎號: 'Sokrushitelny',
+    莫斯科號: 'Moskva',
+    基洛夫號: 'Kirov',
+    警戒號: 'Steregushchy',
+    堅決號: 'Reshitelny',
     '翔鶴': 'Shokaku',
     '瑞鶴': 'Zuikaku',
     '大鳳': 'Taiho',

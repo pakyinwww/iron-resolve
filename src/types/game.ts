@@ -1,15 +1,20 @@
-export type Faction = 'IJN' | 'KMS' | 'USN' | 'RN';
+export type Faction = 'IJN' | 'KMS' | 'USN' | 'RN' | 'USSR';
 
 export type Alliance = 'AXIS' | 'ALLIES';
 
-export const ALL_FACTIONS: Faction[] = ['IJN', 'KMS', 'USN', 'RN'];
+export const ALL_FACTIONS: Faction[] = ['IJN', 'KMS', 'USN', 'RN', 'USSR'];
 
 export function getAlliance(faction: Faction): Alliance {
   return faction === 'IJN' || faction === 'KMS' ? 'AXIS' : 'ALLIES';
 }
 
-export function isHostile(a: Faction, b: Faction): boolean {
-  return getAlliance(a) !== getAlliance(b);
+export function isNeutral(a: Faction, b: Faction, scenarioId: string): boolean {
+  return scenarioId !== 'iron_ocean_1943' &&
+    ((a === 'USSR' && b === 'IJN') || (a === 'IJN' && b === 'USSR'));
+}
+
+export function isHostile(a: Faction, b: Faction, scenarioId: string): boolean {
+  return getAlliance(a) !== getAlliance(b) && !isNeutral(a, b, scenarioId);
 }
 
 export const FACTION_META: Record<
@@ -50,6 +55,15 @@ export const FACTION_META: Record<
     color: '#1f6aa5',
     badgeBg: '#1f6aa5',
     flagLabel: '星條旗',
+  },
+  USSR: {
+    name: '蘇聯海軍',
+    shortName: '蘇聯 USSR',
+    hqBaseId: 'murmansk',
+    alliance: 'ALLIES',
+    color: '#d97706',
+    badgeBg: '#a94c08',
+    flagLabel: '紅星旗',
   },
   RN: {
     name: '英國皇家海軍 (RN)',

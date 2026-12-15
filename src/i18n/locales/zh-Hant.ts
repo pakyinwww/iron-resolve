@@ -11,7 +11,7 @@ export const zhHant = {
     eyebrow: 'WORLD WAR II GRAND STRATEGY',
     mainTitleZh: '鐵血決斷',
     mainTitleEn: 'IRON RESOLVE',
-    subtitle: '四大陣營・44 座戰略港口・海陸運輸與艦隊指揮',
+    subtitle: '五大海軍・47 座戰略港口・海陸運輸與艦隊指揮',
     selectScenario: '選擇作戰劇本',
     scenarioCount: '{{count}} 個劇本',
     selectFaction: '選擇指揮陣營',
@@ -19,6 +19,12 @@ export const zhHant = {
     loadGame: '讀取上次戰局存檔',
     footerFeatures: '支援按日推進、補給船團、大本營會議、架空超兵器與階段海戰',
     factionCards: {
+      USSR: {
+        title: '蘇聯海軍 (USSR)',
+        tag: '同盟國・紅星旗',
+        desc: '守衛北極航線，爭奪波羅的海。蘇聯與日本維持中立，雙方艦隊不能進入彼此港口。',
+        altDesc: '率蘇聯號戰艦爭奪北極海，遠東艦隊同步對日作戰。',
+      },
       IJN: {
         title: '日本帝國聯合艦隊 (IJN)',
         tag: '軸心・旭日旗',
@@ -42,6 +48,7 @@ export const zhHant = {
     },
   },
   factions: {
+    USSR: { name: '蘇聯海軍', shortName: '蘇聯 USSR', flagLabel: '紅星旗' },
     IJN: {
       name: '日本帝國聯合艦隊',
       shortName: '日本 IJN',
@@ -127,6 +134,7 @@ export const zhHant = {
     councilBtn: {
       IJN: '召開大本營會議',
       KMS: '召開最高統帥會議',
+      USSR: '召開國防委員會',
       RN: '召開帝國國防會議',
       USN: '召開聯席會議',
     },
@@ -285,6 +293,7 @@ export const zhHant = {
     headers: {
       IJN: '第 {{quarter}} 季・大本營御前會議',
       KMS: '第 {{quarter}} 季・最高統帥部會議 (OKW)',
+      USSR: '第 {{quarter}} 季・國防委員會',
       RN: '第 {{quarter}} 季・帝國國防委員會',
       USN: '第 {{quarter}} 季・美軍參謀長聯席會議',
     },
@@ -310,6 +319,7 @@ export const zhHant = {
       IJN: '【第 {{quarter}} 季大本營御前會議】陸軍參謀本部要求優先撥款大陸戰線，請為帝國海軍爭取造艦與石油配額！',
       KMS: '【第 {{quarter}} 季最高統帥部會議 (OKW)】陸軍與空軍正爭奪鋼鐵與合成油配額，請為德國海軍爭取 Z 計畫與 U-Boat 預算！',
       USN: '【第 {{quarter}} 季美軍參謀長聯席會議】歐洲戰區與陸軍航空隊正角逐工業配額，請為美國海軍爭取最大預算！',
+      USSR: '【第 {{quarter}} 季國防委員會】為北極護航與波羅的海港口防務爭取經費。',
       RN: '【第 {{quarter}} 季帝國國防委員會】本土防空與北非陸戰開銷龐大，請為皇家海軍爭取大西洋與遠東艦隊預算！',
     },
     logs: {
@@ -423,7 +433,7 @@ export const zhHant = {
       title: '1943.09 鐵血四大洋',
       subtitle: '架空：超大和・H-44・蒙大拿・獅級決戰',
       description:
-        '架空超級海戰世界線！四大海軍強權皆投入終極兵器：超大和 51cm、德國 H-44 巨砲與 XXI 級電潛、美國蒙大拿級、英國獅級與噴射艦載機全面對決！',
+        '架空超級海戰世界線！五大海軍強權皆投入終極兵器：超大和 51cm、德國 H-44 巨砲與 XXI 級電潛、美國蒙大拿級、英國獅級、蘇聯級與噴射艦載機全面對決！',
       difficultyLabel: '架空史詩',
     },
   },
@@ -462,7 +472,7 @@ export const zhHant = {
     },
     ord_3: {
       name: '架空：超巨砲戰艦計畫',
-      description: '解鎖超大和級、H-44 巨砲戰艦、蒙大拿級與獅級超級戰艦建造！',
+      description: '解鎖超大和級、H-44 巨砲戰艦、蒙大拿級、獅級與蘇聯級超級戰艦建造！',
     },
   },
   blueprints: {

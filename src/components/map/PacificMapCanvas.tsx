@@ -6,7 +6,7 @@ import { drawLandRoutes } from './landRoutes';
 import { WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
 import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
-import { Base, Fleet, isHostile } from '../../types/game';
+import { Base, Fleet, isHostile, isNeutral } from '../../types/game';
 import {
   buildStaticMapCanvas,
   drawBases,
@@ -42,6 +42,7 @@ export const PacificMapCanvas: React.FC = () => {
   const bases = useGameStore((s) => s.bases);
   const fleets = useGameStore((s) => s.fleets);
   const ships = useGameStore((s) => s.ships);
+  const scenarioId = useGameStore((s) => s.scenarioId);
   const playerFaction = useGameStore((s) => s.playerFaction);
   const factions = useGameStore((s) => s.factions);
   const selectedBaseId = useGameStore((s) => s.selectedBaseId);
@@ -367,7 +368,8 @@ export const PacificMapCanvas: React.FC = () => {
 
     const hit = findHit(clientX, clientY);
     if (hit.base) {
-      const mission = isHostile(hit.base.faction, playerFaction) ? 'INVADE' : 'MOVE';
+      if (isNeutral(hit.base.faction, playerFaction, scenarioId)) return false;
+      const mission = isHostile(hit.base.faction, playerFaction, scenarioId) ? 'INVADE' : 'MOVE';
       dispatchFleet(selFleet.id, hit.base.id, mission);
       return true;
     }
@@ -581,6 +583,9 @@ export const PacificMapCanvas: React.FC = () => {
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-[#2e8b57]" /> RN
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#d97706]" /> USSR
           </span>
         </div>
       </div>

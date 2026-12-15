@@ -1,5 +1,5 @@
 import { WORLD_MAP_W } from '../data/landmasses';
-import { Base } from '../types/game';
+import { Base, Faction, isNeutral } from '../types/game';
 
 /**
  * Finds shortest sea-lane route from originBaseId to targetBaseId using BFS.
@@ -8,7 +8,9 @@ import { Base } from '../types/game';
 export function findSeaRoute(
   bases: Record<string, Base>,
   originBaseId: string,
-  targetBaseId: string
+  targetBaseId: string,
+  faction?: Faction,
+  scenarioId?: string
 ): string[] {
   if (originBaseId === targetBaseId) return [];
   const visited = new Set<string>([originBaseId]);
@@ -23,6 +25,7 @@ export function findSeaRoute(
 
     for (const neighborId of base.neighbors) {
       if (visited.has(neighborId)) continue;
+      if (faction && scenarioId && isNeutral(faction, bases[neighborId].faction, scenarioId)) continue;
       const nextPath = [...current.path, neighborId];
       if (neighborId === targetBaseId) {
         return nextPath;

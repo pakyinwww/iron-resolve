@@ -36,7 +36,7 @@ import {
   getTechName,
 } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
-import { FACTION_META, FleetMission, isHostile } from '../../types/game';
+import { FACTION_META, FleetMission, isHostile, isNeutral } from '../../types/game';
 
 export const DossierDrawer: React.FC = () => {
   const { t } = useTranslation();
@@ -282,6 +282,7 @@ const FleetPanel: React.FC = () => {
   const bases = useGameStore((s) => s.bases);
   const admirals = useGameStore((s) => s.admirals);
   const playerFaction = useGameStore((s) => s.playerFaction);
+  const scenarioId = useGameStore((s) => s.scenarioId);
   const dispatchFleet = useGameStore((s) => s.dispatchFleet);
   const assignAdmiral = useGameStore((s) => s.assignAdmiral);
   const repairShip = useGameStore((s) => s.repairShip);
@@ -292,16 +293,16 @@ const FleetPanel: React.FC = () => {
   const [mission, setMission] = useState<FleetMission>('MOVE');
   const [autoLoop, setAutoLoop] = useState(false);
 
-  const factionBases = Object.values(bases);
+  const factionBases = Object.values(bases).filter((b) => !isNeutral(b.faction, playerFaction, scenarioId));
   const effectiveTarget = targetBaseId || factionBases.find((b) => b.id !== fleet?.baseId)?.id || '';
 
   const estDays = useMemo(() => {
     if (!fleet || !effectiveTarget) return 0;
     const origin = fleet.baseId ?? fleet.originBaseId;
     if (!origin) return 0;
-    const route = findSeaRoute(bases, origin, effectiveTarget);
+    const route = findSeaRoute(bases, origin, effectiveTarget, playerFaction, scenarioId);
     return estimateRouteDays(bases, origin, route, getFleetSpeed(fleet, ships));
-  }, [fleet, effectiveTarget, bases, ships]);
+  }, [fleet, effectiveTarget, bases, ships, playerFaction, scenarioId]);
 
   if (!fleet) return <div className="text-[#5e4d36]">{t('panels.fleet.selectPrompt')}</div>;
 
@@ -385,7 +386,7 @@ const FleetPanel: React.FC = () => {
                       [
                       {b.faction === playerFaction
                         ? t('panels.fleet.tagOwn')
-                        : !isHostile(b.faction, playerFaction)
+                        : !isHostile(b.faction, playerFaction, scenarioId)
                         ? t('panels.fleet.tagAlly')
                         : t('panels.fleet.tagEnemy')}
                       ] {getBaseName(b)} ({getBaseRegion(b)})

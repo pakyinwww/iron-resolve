@@ -155,6 +155,11 @@ export const TitleScreen: React.FC = () => {
                       tagBg: 'bg-[#257047]',
                       activeBorder: 'border-[#1e5c3a] bg-[#f1faf4]',
                     },
+                    {
+                      id: 'USSR' as Faction,
+                      tagBg: 'bg-[#a94c08]',
+                      activeBorder: 'border-[#a94c08] bg-[#fff7e8]',
+                    },
                   ] as const
                 ).map((fac) => (
                   <button
@@ -180,7 +185,9 @@ export const TitleScreen: React.FC = () => {
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] leading-snug text-[#42352c]">
-                      {t(`title.factionCards.${fac.id}.desc`)}
+                      {fac.id === 'USSR' && selectedScenario === 'iron_ocean_1943'
+                        ? t('title.factionCards.USSR.altDesc')
+                        : t(`title.factionCards.${fac.id}.desc`)}
                     </p>
                   </button>
                 ))}

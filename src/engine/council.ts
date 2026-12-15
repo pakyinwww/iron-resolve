@@ -20,7 +20,7 @@ export function createCouncilSession(state: GameState): CouncilState {
   const armyShare = 100 - navyShare;
 
   const enemyBases = Object.values(state.bases)
-    .filter((b) => isHostile(b.faction, faction))
+    .filter((b) => isHostile(b.faction, faction, state.scenarioId))
     .sort((a, b) => b.strategicValue - a.strategicValue);
 
   return {

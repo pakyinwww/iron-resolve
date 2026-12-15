@@ -14,6 +14,7 @@ import { createShipFromBlueprint, getBlueprint } from '../data/ships';
 import { TECH_TREE } from '../data/tech';
 import {
   Faction,
+  isNeutral,
   FleetMission,
   GameSpeed,
   GameState,
@@ -123,11 +124,12 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const fleet = state.fleets[fleetId];
     const targetBase = state.bases[targetBaseId];
     if (!fleet || !targetBase || fleet.faction !== state.playerFaction) return;
+    if (isNeutral(fleet.faction, targetBase.faction, state.scenarioId)) return;
     if (fleet.baseId && fleet.baseId === targetBaseId) return;
 
     // If docked at a base, plot sea-lane route; if already in open sea, sail directly to target base!
     const route = fleet.baseId
-      ? findSeaRoute(state.bases, fleet.baseId, targetBaseId)
+      ? findSeaRoute(state.bases, fleet.baseId, targetBaseId, fleet.faction, state.scenarioId)
       : [targetBaseId];
     const originId = fleet.baseId ?? fleet.originBaseId;
     const bases = { ...state.bases };
@@ -540,6 +542,23 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       if (!raw) return false;
       const parsed = JSON.parse(raw) as GameState;
       parsed.landShipments ??= [];
+      if (!parsed.factions.USSR) {
+        const initial = createInitialGameState(parsed.scenarioId, 'USSR');
+        parsed.factions.USSR = initial.factions.USSR;
+        parsed.factions.USSR.currentOperation = null;
+        for (const base of Object.values(initial.bases)) {
+          if (base.faction === 'USSR') parsed.bases[base.id] = base;
+          else parsed.bases[base.id].neighbors = base.neighbors;
+        }
+        for (const fleet of Object.values(initial.fleets)) {
+          if (fleet.faction !== 'USSR') continue;
+          parsed.fleets[fleet.id] = { ...fleet, detected: false };
+          for (const id of fleet.shipIds) parsed.ships[id] = initial.ships[id];
+        }
+        for (const admiral of Object.values(initial.admirals)) {
+          if (admiral.faction === 'USSR') parsed.admirals[admiral.id] = admiral;
+        }
+      }
       // Older saves used hand-placed ports. Keep ships at sea at their saved positions.
       for (const { id, x, y } of BASE_TEMPLATES) {
         if (parsed.bases[id]) Object.assign(parsed.bases[id], { x, y });

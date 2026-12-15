@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { useGameStore } from '../../store/gameStore';
+import { describe, expect, it, vi } from 'vitest';
 import { createInitialGameState, SCENARIOS } from '../../data/scenarios';
 import { ALL_FACTIONS } from '../../types/game';
 import { advanceBattlePhase, applyBattleResult, initiateBattle } from '../battle';
@@ -7,11 +8,11 @@ import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
 describe('IRON RESOLVE Global World Engine', () => {
-  it('initializes all 3 scenarios for all 4 global naval powers with 44 world bases', () => {
+  it('initializes all 3 scenarios for all 5 global naval powers with 47 world bases', () => {
     for (const sc of SCENARIOS) {
       for (const fac of ALL_FACTIONS) {
         const state = createInitialGameState(sc.id, fac);
-        expect(Object.keys(state.bases)).toHaveLength(44);
+        expect(Object.keys(state.bases)).toHaveLength(47);
         expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(12);
         expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(50);
         expect(state.factions[fac].resources.funds).toBeGreaterThan(0);
@@ -152,5 +153,61 @@ describe('IRON RESOLVE Global World Engine', () => {
     expect(arrived.mission).toBe('PATROL');
     expect(arrived.x).toBe(f1.x + 30);
     expect(arrived.y).toBe(f1.y + 10);
+  });
+});
+
+describe('Soviet campaigns', () => {
+  it.each(SCENARIOS)('applies naval relations in $id', (scenario) => {
+    const state = createInitialGameState(scenario.id, 'USSR');
+    expect(state.selectedBaseId).toBe('murmansk');
+    expect(state.factions.USSR.currentOperation?.targetBaseId).toBe('narvik');
+    expect(Object.values(state.ships).some((ship) => ship.blueprintId === 'ussr_sovetsky'))
+      .toBe(scenario.isAltHistory);
+    useGameStore.setState(state);
+    useGameStore.getState().dispatchFleet('ussr_f3', 'hakodate', 'INVADE');
+    expect(useGameStore.getState().fleets.ussr_f3.targetBaseId)
+      .toBe(scenario.isAltHistory ? 'hakodate' : null);
+
+    for (const id of ['ussr_f3', 'ijn_f1']) {
+      Object.assign(state.fleets[id], { baseId: null, mission: 'PATROL', x: 500, y: 500 });
+    }
+    const next = advanceOneDay({ ...state, speed: 1 });
+    expect(Boolean(next.activeBattle)).toBe(scenario.isAltHistory);
+  });
+
+  it('requires Murmansk for Axis victory and credits Soviet captures', () => {
+    const state = createInitialGameState('tora_1941', 'USSR');
+    state.bases.scapa_flow.faction = 'KMS';
+    state.bases.san_francisco.faction = 'IJN';
+    state.activeBattle = initiateBattle(state, 'kms_f1', 'ussr_f1', 'murmansk');
+    expect(applyBattleResult(state).winner).toBeNull();
+    state.activeBattle.baseCaptured = true;
+    expect(applyBattleResult(state).winner).toBe('AXIS');
+
+    const allies = createInitialGameState('tora_1941', 'USSR');
+    allies.bases.kure.faction = 'USN';
+    allies.activeBattle = initiateBattle(allies, 'ussr_f2', 'kms_f1', 'kiel');
+    allies.activeBattle.baseCaptured = true;
+    expect(applyBattleResult(allies).winner).toBe('ALLIES');
+  });
+
+  it('upgrades a four-power save without resetting existing progress', () => {
+    const old = createInitialGameState('midway_1942', 'RN');
+    old.dayCount = 137;
+    old.bases.narvik.faction = 'RN';
+    old.bases.narvik.neighbors = ['bergen', 'scapa_flow'];
+    const raw = JSON.stringify(old, (key, value) =>
+      key === 'USSR' || value?.faction === 'USSR' ? undefined : value);
+    vi.stubGlobal('localStorage', { getItem: () => raw });
+    try {
+      expect(useGameStore.getState().loadGame()).toBe(true);
+      const loaded = useGameStore.getState();
+      expect(loaded.bases.narvik.faction).toBe('RN');
+      expect(loaded.bases.narvik.neighbors).toContain('murmansk');
+      expect(loaded.fleets.ussr_f1.shipIds.every((id) => loaded.ships[id]?.faction === 'USSR')).toBe(true);
+      expect(advanceOneDay({ ...loaded, speed: 1 }).dayCount).toBe(138);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

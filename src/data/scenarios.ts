@@ -43,7 +43,7 @@ export const SCENARIOS: ScenarioDefinition[] = [
     subtitle: '架空：超大和・H-44・蒙大拿・獅級決戰',
     startDate: { year: 1943, month: 9, day: 1 },
     description:
-      '架空超級海戰世界線！四大海軍強權皆投入終極兵器：超大和 51cm、德國 H-44 巨砲與 XXI 級電潛、美國蒙大拿級、英國獅級與噴射艦載機全面對決！',
+      '架空超級海戰世界線！五大海軍強權皆投入終極兵器：超大和 51cm、德國 H-44 巨砲與 XXI 級電潛、美國蒙大拿級、英國獅級、蘇聯級與噴射艦載機全面對決！',
     isAltHistory: true,
     difficultyLabel: '架空史詩',
   },
@@ -400,6 +400,24 @@ export function createInitialGameState(
     ]
   );
 
+  addFleet('ussr_f1', '北方艦隊', 'USSR', 'murmansk', 'golovko', [
+    ...(isAlt ? [['ussr_sovetsky', '蘇聯號'] as [string, string]] : []),
+    ['ussr_gnevny', '雷鳴號'],
+    ['ussr_gnevny', '粉碎號'],
+    ['ussr_shchuka', 'Shch-402'],
+    ['ussr_tanker', '莫斯科號'],
+  ]);
+  addFleet('ussr_f2', '波羅的海艦隊', 'USSR', 'leningrad', 'tributs', [
+    ['ussr_kirov', '基洛夫號'],
+    ['ussr_gnevny', '警戒號'],
+    ['ussr_shchuka', 'Shch-303'],
+  ]);
+  addFleet('ussr_f3', '蘇聯太平洋艦隊', 'USSR', 'vladivostok', 'yumashev', [
+    ['ussr_gnevny', '堅決號'],
+    ['ussr_shchuka', 'Shch-101'],
+    ['ussr_shchuka', 'Shch-102'],
+  ]);
+
   const baseTech = isAlt
     ? ['radar_1', 'radar_2', 'air_1', 'air_2', 'ord_1', 'ord_2', 'ord_3']
     : isMidway
@@ -410,6 +428,7 @@ export function createInitialGameState(
     IJN: scenarioId === 'tora_1941' ? 'singapore' : scenarioId === 'midway_1942' ? 'midway' : 'pearl_harbor',
     KMS: scenarioId === 'tora_1941' ? 'gibraltar' : 'scapa_flow',
     USN: scenarioId === 'tora_1941' ? 'truk' : 'saipan',
+    USSR: 'narvik',
     RN: scenarioId === 'tora_1941' ? 'taranto' : 'brest',
   };
 

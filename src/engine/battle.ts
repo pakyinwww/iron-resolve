@@ -9,6 +9,8 @@ import {
 import {
   Admiral,
   ALL_FACTIONS,
+  getAlliance,
+  Alliance,
   Base,
   BattleLogEntry,
   BattleShipSnapshot,
@@ -809,7 +811,7 @@ export function applyBattleResult(state: GameState): GameState {
     bases[b.id] = b;
   }
 
-  // Recompute VP for all 4 factions
+  // Recompute VP for all factions
   const factions = { ...state.factions };
   for (const fac of ALL_FACTIONS) {
     const vp = Object.values(bases)
@@ -818,16 +820,12 @@ export function applyBattleResult(state: GameState): GameState {
     factions[fac] = { ...factions[fac], victoryPoints: vp };
   }
 
-  // Check global alliance victory (both enemy HQs captured)
+  const lostAllHQs = (side: Alliance) => ALL_FACTIONS
+    .filter((fac) => getAlliance(fac) === side)
+    .every((fac) => getAlliance(bases[FACTION_META[fac].hqBaseId].faction) !== side);
   let winner = state.winner;
-  const axisHQsFallen =
-    (bases['kure']?.faction === 'USN' || bases['kure']?.faction === 'RN') &&
-    (bases['kiel']?.faction === 'USN' || bases['kiel']?.faction === 'RN');
-  const alliesHQsFallen =
-    (bases['san_francisco']?.faction === 'IJN' || bases['san_francisco']?.faction === 'KMS') &&
-    (bases['scapa_flow']?.faction === 'IJN' || bases['scapa_flow']?.faction === 'KMS');
-  if (axisHQsFallen) winner = 'ALLIES';
-  if (alliesHQsFallen) winner = 'AXIS';
+  if (lostAllHQs('AXIS')) winner = 'ALLIES';
+  if (lostAllHQs('ALLIES')) winner = 'AXIS';
 
   return {
     ...state,

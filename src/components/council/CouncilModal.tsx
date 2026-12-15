@@ -8,6 +8,7 @@ import { isHostile } from '../../types/game';
 export const CouncilModal: React.FC = () => {
   const { t, i18n } = useTranslation();
   const council = useGameStore((s) => s.council);
+  const scenarioId = useGameStore((s) => s.scenarioId);
   const playerFaction = useGameStore((s) => s.playerFaction);
   const factions = useGameStore((s) => s.factions);
   const bases = useGameStore((s) => s.bases);
@@ -22,7 +23,7 @@ export const CouncilModal: React.FC = () => {
 
   const pf = factions[playerFaction];
   const enemyBases = Object.values(bases)
-    .filter((b) => isHostile(b.faction, playerFaction))
+    .filter((b) => isHostile(b.faction, playerFaction, scenarioId))
     .sort((a, b) => b.strategicValue - a.strategicValue);
 
   const effectiveTarget = selectedTarget || enemyBases[0]?.id || '';
