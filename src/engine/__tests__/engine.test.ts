@@ -7,16 +7,30 @@ import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
 describe('IRON RESOLVE Global World Engine', () => {
-  it('initializes all 3 scenarios for all 4 global naval powers with 32 world bases', () => {
+  it('initializes all 3 scenarios for all 4 global naval powers with 44 world bases', () => {
     for (const sc of SCENARIOS) {
       for (const fac of ALL_FACTIONS) {
         const state = createInitialGameState(sc.id, fac);
-        expect(Object.keys(state.bases)).toHaveLength(32);
+        expect(Object.keys(state.bases)).toHaveLength(44);
         expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(12);
         expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(50);
         expect(state.factions[fac].resources.funds).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('connects every port through bidirectional sea lanes', () => {
+    const { bases } = createInitialGameState('tora_1941', 'USN');
+    const reached = new Set(['pearl_harbor']);
+    for (const id of reached) {
+      const { neighbors } = bases[id];
+      expect(new Set(neighbors).size).toBe(neighbors.length);
+      for (const neighbor of neighbors) {
+        expect(bases[neighbor]?.neighbors, neighbor).toContain(id);
+        reached.add(neighbor);
+      }
+    }
+    expect(reached.size).toBe(Object.keys(bases).length);
   });
 
   it('finds global sea-lane routes including Suez/Panama and Atlantic wrap-around', () => {
