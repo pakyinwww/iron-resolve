@@ -1,6 +1,6 @@
 export const en = {
   app: {
-    pageTitle: 'IRON OCEAN — Global Four-Ocean Naval Grand Strategy',
+    pageTitle: 'IRON RESOLVE — World War II Grand Strategy',
     victoryAxis: 'Axis Navies Dominate the Four Oceans!',
     victoryAllies: 'Allied Navies Achieve Global Victory!',
     victoryDesc:
@@ -9,11 +9,11 @@ export const en = {
     switchLanguage: 'Switch Language',
   },
   title: {
-    eyebrow: 'GLOBAL WORLD OCEAN NAVAL GRAND STRATEGY',
-    mainTitleZh: 'IRON OCEAN',
-    mainTitleEn: '鐵海決斷',
+    eyebrow: 'WORLD WAR II GRAND STRATEGY',
+    mainTitleZh: 'IRON RESOLVE',
+    mainTitleEn: '鐵血決斷',
     subtitle:
-      'Four Naval Powers · 32 Strategic World Ports · Suez & Panama Canals · Free Open-Sea Navigation',
+      'Four Powers · 32 Strategic Ports · Fleet Command · Land and Sea Logistics',
     selectScenario: 'Select Scenario',
     scenarioCount: '{{count}} SCENARIOS',
     selectFaction: 'Select Naval Power',
@@ -428,7 +428,7 @@ export const en = {
       difficultyLabel: 'Advanced',
     },
     iron_ocean_1943: {
-      title: '1943.09 Iron Ocean',
+      title: '1943.09 Iron Resolve',
       subtitle: 'Alt-History: Super-Yamato · H-44 · Montana · Lion',
       description:
         'An alt-history naval apocalypse! All four powers deploy ultimate super-weapons: 51cm Super-Yamato, H-44 & Type XXI U-Boats, Montana-class, Lion-class, and carrier jet wings!',

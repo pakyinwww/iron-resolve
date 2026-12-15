@@ -1,6 +1,6 @@
 export const zhHant = {
   app: {
-    pageTitle: 'IRON OCEAN 鐵海決斷 — 全球四大洋海軍大戰略',
+    pageTitle: 'IRON RESOLVE 鐵血決斷 — 第二次世界大戰・全球大戰略',
     victoryAxis: '軸心國海軍 制霸四大洋！',
     victoryAllies: '同盟國海軍 贏得全球最終勝利！',
     victoryDesc: '敵對陣營所有最高海軍總部皆已陷落，全球制海權塵埃落定。',
@@ -8,10 +8,10 @@ export const zhHant = {
     switchLanguage: '切換語言',
   },
   title: {
-    eyebrow: 'GLOBAL WORLD OCEAN NAVAL GRAND STRATEGY',
-    mainTitleZh: '鐵海決斷',
-    mainTitleEn: 'IRON OCEAN',
-    subtitle: '四大海軍強權・全世界 32 戰略名港・蘇伊士／巴拿馬運河與自由海面航行',
+    eyebrow: 'WORLD WAR II GRAND STRATEGY',
+    mainTitleZh: '鐵血決斷',
+    mainTitleEn: 'IRON RESOLVE',
+    subtitle: '四大陣營・32 座戰略港口・海陸運輸與艦隊指揮',
     selectScenario: '選擇作戰劇本',
     scenarioCount: '{{count}} 個劇本',
     selectFaction: '選擇指揮陣營',

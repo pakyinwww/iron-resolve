@@ -6,7 +6,7 @@ import { createCouncilSession, finalizeCouncil, negotiateCouncil } from '../coun
 import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
-describe('IRON OCEAN Global World Engine', () => {
+describe('IRON RESOLVE Global World Engine', () => {
   it('initializes all 3 scenarios for all 4 global naval powers with 32 world bases', () => {
     for (const sc of SCENARIOS) {
       for (const fac of ALL_FACTIONS) {
