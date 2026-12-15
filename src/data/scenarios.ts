@@ -457,6 +457,7 @@ export function createInitialGameState(
     weatherGlobal: 'CALM',
     factions,
     bases,
+    landShipments: [],
     ships,
     fleets,
     admirals,

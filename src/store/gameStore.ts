@@ -1,3 +1,5 @@
+import { BASE_TEMPLATES } from '../data/bases';
+import { dispatchLand } from '../engine/landTransport';
 import { create } from 'zustand';
 import i18n from '../i18n';
 import {
@@ -30,6 +32,7 @@ import { advanceOneDay, getFleetCargoCapacity } from '../engine/simulation';
 const SAVE_KEY = 'iron_ocean_save_v1';
 
 interface GameActions {
+  sendLand: (lineId: string, reverse: boolean) => void;
   startScenario: (scenarioId: string, faction: Faction) => void;
   returnToTitle: () => void;
   setSpeed: (speed: GameSpeed) => void;
@@ -82,6 +85,7 @@ defaultState.screen = 'TITLE';
 
 export const useGameStore = create<GameState & GameActions>((set, get) => ({
   ...defaultState,
+  sendLand: (id, reverse) => set(state => dispatchLand(state, id, reverse)),
 
   startScenario: (scenarioId, faction) => {
     const next = createInitialGameState(scenarioId, faction);
@@ -511,6 +515,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         weatherGlobal: state.weatherGlobal,
         factions: state.factions,
         bases: state.bases,
+        landShipments: state.landShipments,
         ships: state.ships,
         fleets: state.fleets,
         admirals: state.admirals,
@@ -534,6 +539,15 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const parsed = JSON.parse(raw) as GameState;
+      parsed.landShipments ??= [];
+      // Older saves used hand-placed ports. Keep ships at sea at their saved positions.
+      for (const { id, x, y } of BASE_TEMPLATES) {
+        if (parsed.bases[id]) Object.assign(parsed.bases[id], { x, y });
+      }
+      for (const fleet of Object.values(parsed.fleets)) {
+        const port = fleet.baseId && parsed.bases[fleet.baseId];
+        if (port) Object.assign(fleet, { x: port.x, y: port.y });
+      }
       set({ ...parsed, screen: 'PLAYING', speed: 0 });
       return true;
     } catch {

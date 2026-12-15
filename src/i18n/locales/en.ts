@@ -143,6 +143,15 @@ export const en = {
     seaFallback: 'Sea',
     opCapture: 'Capture {{base}}',
   },
+  rail: {
+    title: 'Land transport', borders: '1938 reference borders', toggle: 'Show land routes',
+    help: 'One shipment per line, up to 600 fuel and 400 ammo. Two-way routes transfer port stock. Inland depots exchange oil and steel for fuel and ammo at 1:1.',
+    send: 'Send to {{base}}', days: '{{days}} days', eta: '{{days}} days left',
+    cargo: 'Fuel {{fuel}} · Ammo {{ammo}}', cost: 'Oil −{{fuel}} · Steel −{{ammo}}',
+    full: 'No stock or space', arrived: 'Land delivery · {{base}}', cut: 'Line cut · {{base}}',
+    interrupted: 'A port fell. Cargo returns if the origin is still held and has storage space.',
+    cairo: 'Cairo', melbourne: 'Melbourne', johannesburg: 'Johannesburg', baguio: 'Baguio',
+  },
   map: {
     equator: 'EQUATOR 0°',
     oceans: {

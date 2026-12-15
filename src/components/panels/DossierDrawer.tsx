@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { LandTransport } from './LandTransport';
 import {
   Anchor,
   CheckCircle2,
@@ -171,6 +172,7 @@ const BasePanel: React.FC = () => {
         </div>
       </div>
 
+      {isFriendly && <LandTransport baseId={base.id} />}
       {/* Facilities & Airbase */}
       <div className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-3">
         <div className="mb-2 font-bold text-[#102136]">{t('panels.base.facilitiesTitle')}</div>
@@ -710,6 +712,7 @@ const LogisticsPanel: React.FC = () => {
         {t('panels.logistics.guideBody')}
       </div>
 
+      <LandTransport />
       {supplyFleets.length > 0 && (
         <div className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-3">
           <div className="mb-2 font-bold text-[#102136]">

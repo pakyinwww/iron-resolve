@@ -1,10 +1,9 @@
 import {
-  LANDMASSES,
-  MINOR_ISLANDS,
-  MOUNTAIN_CHAINS,
   WORLD_MAP_H,
   WORLD_MAP_W,
 } from '../../data/landmasses';
+import { createChart } from './coastTiles';
+import { chartTerrain } from './chartTerrain';
 import { getBaseName } from '../../i18n/helpers';
 import { Base, FACTION_META, Faction, Fleet } from '../../types/game';
 
@@ -13,30 +12,6 @@ export interface StaticMapLabels {
   pacific: string;
   indian: string;
   atlantic: string;
-}
-
-/**
- * Traces a smooth closed curve through polygon vertices using quadratic midpoints,
- * turning angular polygons into organic cartographic coastlines.
- */
-function traceSmoothClosedPath(
-  ctx: CanvasRenderingContext2D,
-  pts: Array<[number, number]>
-): void {
-  const n = pts.length;
-  if (n < 3) return;
-  const firstMidX = (pts[n - 1][0] + pts[0][0]) / 2;
-  const firstMidY = (pts[n - 1][1] + pts[0][1]) / 2;
-  ctx.beginPath();
-  ctx.moveTo(firstMidX, firstMidY);
-  for (let i = 0; i < n; i++) {
-    const curr = pts[i];
-    const next = pts[(i + 1) % n];
-    const midX = (curr[0] + next[0]) / 2;
-    const midY = (curr[1] + next[1]) / 2;
-    ctx.quadraticCurveTo(curr[0], curr[1], midX, midY);
-  }
-  ctx.closePath();
 }
 
 /**
@@ -318,19 +293,18 @@ function drawChartFrame(ctx: CanvasRenderingContext2D): void {
  * Pre-renders the entire static vintage nautical world chart onto an offscreen canvas.
  * Cached by language so panning/zooming stays silky smooth at 60fps.
  */
-export function buildStaticMapCanvas(labels: StaticMapLabels): HTMLCanvasElement {
+export function buildStaticMapCanvas(labels: StaticMapLabels) {
   const offscreen = document.createElement('canvas');
   offscreen.width = WORLD_MAP_W;
   offscreen.height = WORLD_MAP_H;
-  const ctx = offscreen.getContext('2d');
-  if (!ctx) return offscreen;
+  const ctx = offscreen.getContext('2d')!;
 
   // 1. Deep Nautical Ocean Gradient
   const oceanGrad = ctx.createLinearGradient(0, 0, 0, WORLD_MAP_H);
   oceanGrad.addColorStop(0, '#0d2238');
-  oceanGrad.addColorStop(0.25, '#143350');
-  oceanGrad.addColorStop(0.55, '#193f62');
-  oceanGrad.addColorStop(0.82, '#13304c');
+  oceanGrad.addColorStop(0.25, '#102e46');
+  oceanGrad.addColorStop(0.55, '#12405a');
+  oceanGrad.addColorStop(0.82, '#0f2e45');
   oceanGrad.addColorStop(1, '#0b1d30');
   ctx.fillStyle = oceanGrad;
   ctx.fillRect(0, 0, WORLD_MAP_W, WORLD_MAP_H);
@@ -355,251 +329,16 @@ export function buildStaticMapCanvas(labels: StaticMapLabels): HTMLCanvasElement
     ctx.fill();
   }
 
+  const terrain = chartTerrain();
+  ctx.drawImage(terrain.sea, 0, 0, WORLD_MAP_W, WORLD_MAP_H);
+
   // 2. Rhumb Lines radiating from key navigational centers
   drawRhumbLines(ctx, 1980, 845, 1150); // South Pacific Compass Rose
   drawRhumbLines(ctx, 810, 795, 720); // Indian Ocean
   drawRhumbLines(ctx, 90, 420, 650); // Atlantic
 
-  // 3. Latitude / Longitude Graticule
-  ctx.save();
-  for (let x = 0; x <= WORLD_MAP_W; x += 100) {
-    const isMajor = x % 200 === 0;
-    ctx.strokeStyle = isMajor ? 'rgba(218, 190, 130, 0.14)' : 'rgba(218, 190, 130, 0.06)';
-    ctx.lineWidth = isMajor ? 1.1 : 0.7;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, WORLD_MAP_H);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= WORLD_MAP_H; y += 100) {
-    const isMajor = y % 200 === 0;
-    ctx.strokeStyle = isMajor ? 'rgba(218, 190, 130, 0.14)' : 'rgba(218, 190, 130, 0.06)';
-    ctx.lineWidth = isMajor ? 1.1 : 0.7;
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(WORLD_MAP_W, y);
-    ctx.stroke();
-  }
-
-  // Tropics (Cancer & Capricorn)
-  ctx.setLineDash([4, 8]);
-  ctx.strokeStyle = 'rgba(218, 190, 130, 0.22)';
-  ctx.lineWidth = 1;
-  for (const ty of [445, 805]) {
-    ctx.beginPath();
-    ctx.moveTo(14, ty);
-    ctx.lineTo(WORLD_MAP_W - 14, ty);
-    ctx.stroke();
-  }
-
-  // International Date Line (180°)
-  ctx.setLineDash([6, 8]);
-  ctx.strokeStyle = 'rgba(218, 190, 130, 0.22)';
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(1640, 14);
-  ctx.lineTo(1640, WORLD_MAP_H - 14);
-  ctx.stroke();
-
-  // Equator (0°)
-  ctx.setLineDash([10, 6]);
-  ctx.strokeStyle = 'rgba(232, 202, 136, 0.40)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(14, 625);
-  ctx.lineTo(WORLD_MAP_W - 14, 625);
-  ctx.stroke();
-
-  ctx.setLineDash([]);
-  ctx.fillStyle = 'rgba(232, 202, 136, 0.56)';
-  ctx.font = '11px "JetBrains Mono", monospace';
-  ctx.fillText(labels.equator, 1740, 616);
-  ctx.fillStyle = 'rgba(218, 190, 130, 0.36)';
-  ctx.font = '10px "JetBrains Mono", monospace';
-  ctx.fillText('23.5°N', 1740, 439);
-  ctx.fillText('23.5°S', 1740, 799);
-  ctx.restore();
-
-  // 4. Coastal Bathymetry (Multi-layer shallow water shelves around landmasses)
-  ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-  const shelfLayers: Array<{ width: number; color: string }> = [
-    { width: 40, color: 'rgba(40, 108, 138, 0.16)' },
-    { width: 22, color: 'rgba(62, 144, 170, 0.20)' },
-    { width: 10, color: 'rgba(112, 184, 196, 0.26)' },
-    { width: 3.5, color: 'rgba(205, 232, 228, 0.24)' },
-  ];
-  for (const layer of shelfLayers) {
-    ctx.strokeStyle = layer.color;
-    ctx.lineWidth = layer.width;
-    for (const land of LANDMASSES) {
-      traceSmoothClosedPath(ctx, land.pts);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-
-  // 5. Landmasses — Vintage Parchment-Olive Topographic Relief
   const grainPattern = createChartGrainPattern(ctx);
-
-  for (const land of LANDMASSES) {
-    // 5a. Drop shadow onto ocean
-    ctx.save();
-    traceSmoothClosedPath(ctx, land.pts);
-    ctx.shadowColor = 'rgba(5, 12, 22, 0.55)';
-    ctx.shadowBlur = 12;
-    ctx.shadowOffsetX = 2;
-    ctx.shadowOffsetY = 4;
-
-    const landGrad = ctx.createLinearGradient(0, 40, 0, WORLD_MAP_H - 40);
-    landGrad.addColorStop(0, '#cfc7a9'); // Northern tundra parchment
-    landGrad.addColorStop(0.28, '#d4c69e'); // Warm temperate parchment
-    landGrad.addColorStop(0.58, '#c9b88a'); // Equatorial khaki-olive
-    landGrad.addColorStop(0.85, '#c7b993'); // Southern ochre
-    landGrad.addColorStop(1, '#bcb08e');
-    ctx.fillStyle = landGrad;
-    ctx.fill();
-    ctx.restore();
-
-    // 5b. Clipped interior shading & subtle topographic warmth
-    ctx.save();
-    traceSmoothClosedPath(ctx, land.pts);
-    ctx.clip();
-
-    if (grainPattern) {
-      ctx.fillStyle = grainPattern;
-      ctx.fillRect(0, 0, WORLD_MAP_W, WORLD_MAP_H);
-    }
-
-    // Subtle inset coastal shading (makes land look embossed/raised)
-    traceSmoothClosedPath(ctx, land.pts);
-    ctx.strokeStyle = 'rgba(112, 92, 56, 0.28)';
-    ctx.lineWidth = 8;
-    ctx.stroke();
-
-    traceSmoothClosedPath(ctx, land.pts);
-    ctx.strokeStyle = 'rgba(248, 240, 214, 0.36)';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.restore();
-
-    // 5c. Crisp dark sepia ink coastline
-    ctx.save();
-    traceSmoothClosedPath(ctx, land.pts);
-    ctx.strokeStyle = '#5a4729';
-    ctx.lineWidth = 1.8;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // 6. Subtle Topographic Mountain Ridges
-  ctx.save();
-  ctx.strokeStyle = 'rgba(104, 82, 48, 0.34)';
-  ctx.fillStyle = 'rgba(128, 104, 66, 0.16)';
-  ctx.lineWidth = 1.2;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  for (const chain of MOUNTAIN_CHAINS) {
-    for (let i = 0; i < chain.pts.length - 1; i++) {
-      const [x1, y1] = chain.pts[i];
-      const [x2, y2] = chain.pts[i + 1];
-      const dist = Math.hypot(x2 - x1, y2 - y1);
-      const peaks = Math.max(2, Math.floor(dist / 22));
-      for (let p = 0; p < peaks; p++) {
-        const t = (p + 0.5) / peaks;
-        const px = x1 + (x2 - x1) * t;
-        const py = y1 + (y2 - y1) * t;
-        const h = 5 + ((i + p) % 3) * 1.5;
-        ctx.beginPath();
-        ctx.moveTo(px - 6, py + 3);
-        ctx.lineTo(px, py - h);
-        ctx.lineTo(px + 6, py + 3);
-        ctx.fill();
-        ctx.stroke();
-      }
-    }
-  }
-  ctx.restore();
-
-  // 7. Minor Islands & Coral Atolls (gives Pacific island bases real visual islands)
-  for (const isl of MINOR_ISLANDS) {
-    ctx.save();
-    // Shallow turquoise reef / lagoon halo
-    const halo = ctx.createRadialGradient(isl.x, isl.y, isl.r * 0.4, isl.x, isl.y, isl.r * 2.4);
-    halo.addColorStop(0, 'rgba(84, 174, 186, 0.42)');
-    halo.addColorStop(0.55, 'rgba(54, 134, 158, 0.18)');
-    halo.addColorStop(1, 'rgba(54, 134, 158, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(isl.x, isl.y, isl.r * 2.4, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (isl.atoll) {
-      // Coral atoll ring with turquoise inner lagoon
-      ctx.fillStyle = 'rgba(72, 166, 178, 0.55)';
-      ctx.beginPath();
-      ctx.arc(isl.x, isl.y, isl.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#d1c39c';
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-      ctx.strokeStyle = '#5a4729';
-      ctx.lineWidth = 0.8;
-      ctx.stroke();
-    } else {
-      // Organic island shape
-      ctx.fillStyle = '#cfc198';
-      ctx.strokeStyle = '#5a4729';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.ellipse(isl.x, isl.y, isl.r, isl.r * 0.72, -0.35, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  // 8. Ocean & Regional Sea Watermarks
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // Major Ocean Titles
-  ctx.fillStyle = 'rgba(228, 202, 144, 0.28)';
-  ctx.font = 'bold 30px "Noto Serif TC", Georgia, serif';
-  ctx.fillText(labels.pacific, 1850, 668);
-  ctx.fillText(labels.indian, 815, 795);
-  ctx.font = 'bold 24px "Noto Serif TC", Georgia, serif';
-  ctx.fillText(labels.atlantic, 92, 740);
-  ctx.fillText(labels.atlantic, 2705, 470);
-
-  // Subtle Regional Sea Labels (classic italic cartography)
-  ctx.fillStyle = 'rgba(216, 194, 148, 0.24)';
-  ctx.font = 'italic 13px "Noto Serif TC", Georgia, serif';
-  const seas: Array<[string, number, number]> = [
-    ['PHILIPPINE SEA', 1355, 510],
-    ['CORAL SEA', 1585, 845],
-    ['SOUTH CHINA SEA', 1142, 576],
-    ['SEA OF JAPAN', 1295, 290],
-    ['BERING SEA', 1650, 145],
-    ['NORTH SEA', 258, 178],
-    ['MEDITERRANEAN SEA', 345, 362],
-    ['ARABIAN SEA', 698, 545],
-    ['BAY OF BENGAL', 918, 562],
-    ['CARIBBEAN SEA', 2480, 520],
-    ['TASMAN SEA', 1575, 968],
-  ];
-  for (const [name, sx, sy] of seas) {
-    ctx.fillText(name, sx, sy);
-  }
-  ctx.restore();
-
-  // 9. Ornate Compass Rose in South Pacific
-  drawCompassRose(ctx, 1980, 845, 64);
-
-  // 10. Subtle Global Chart Paper Texture & Aged Edge Vignette
+  // Subtle Global Chart Paper Texture & Aged Edge Vignette
   if (grainPattern) {
     ctx.fillStyle = grainPattern;
     ctx.fillRect(0, 0, WORLD_MAP_W, WORLD_MAP_H);
@@ -618,10 +357,128 @@ export function buildStaticMapCanvas(labels: StaticMapLabels): HTMLCanvasElement
   ctx.fillStyle = vignette;
   ctx.fillRect(0, 0, WORLD_MAP_W, WORLD_MAP_H);
 
-  // 11. Vintage Admiralty Chart Border Frame
-  drawChartFrame(ctx);
+  return createChart(offscreen, terrain.land, (target) => {
+    const scale = Math.max(1, target.getTransform().a / 1.5);
+    drawChartLabels(target, labels, scale);
+    drawCompassRose(target, 1980, 845, 64);
+    drawChartFrame(target);
+  });
+}
 
-  return offscreen;
+function drawChartLabels(ctx: CanvasRenderingContext2D, labels: StaticMapLabels, scale: number) {
+  // 3. Latitude / Longitude Graticule
+  ctx.save();
+  for (let x = -3; x <= 32; x++) {
+    const isMajor = x % 3 === 0;
+    ctx.strokeStyle = isMajor ? 'rgba(218, 190, 130, 0.14)' : 'rgba(218, 190, 130, 0.06)';
+    ctx.lineWidth = (isMajor ? 1.1 : 0.7) / scale;
+    ctx.beginPath();
+    const longitude = 240 + x * WORLD_MAP_W / 36;
+    ctx.moveTo(longitude, 0);
+    ctx.lineTo(longitude, WORLD_MAP_H);
+    ctx.stroke();
+  }
+  for (let y = -8; y <= 6; y++) {
+    const isMajor = y % 3 === 0;
+    ctx.strokeStyle = isMajor ? 'rgba(218, 190, 130, 0.14)' : 'rgba(218, 190, 130, 0.06)';
+    ctx.lineWidth = (isMajor ? 1.1 : 0.7) / scale;
+    ctx.beginPath();
+    const latitude = 625 + y * 220 / 3;
+    ctx.moveTo(0, latitude);
+    ctx.lineTo(WORLD_MAP_W, latitude);
+    ctx.stroke();
+  }
+
+  // Tropics (Cancer & Capricorn)
+  ctx.setLineDash([4, 8]);
+  ctx.strokeStyle = 'rgba(218, 190, 130, 0.22)';
+  ctx.lineWidth = 1 / scale;
+  for (const ty of [453, 797]) {
+    ctx.beginPath();
+    ctx.moveTo(14, ty);
+    ctx.lineTo(WORLD_MAP_W - 14, ty);
+    ctx.stroke();
+  }
+
+  // International Date Line (180°)
+  ctx.setLineDash([6, 8]);
+  ctx.strokeStyle = 'rgba(218, 190, 130, 0.22)';
+  ctx.lineWidth = 1.1 / scale;
+  ctx.beginPath();
+  ctx.moveTo(1640, 14);
+  ctx.lineTo(1640, WORLD_MAP_H - 14);
+  ctx.stroke();
+
+  // Equator (0°)
+  ctx.setLineDash([10, 6]);
+  ctx.strokeStyle = 'rgba(232, 202, 136, 0.40)';
+  ctx.lineWidth = 1.5 / scale;
+  ctx.beginPath();
+  ctx.moveTo(14, 625);
+  ctx.lineTo(WORLD_MAP_W - 14, 625);
+  ctx.stroke();
+
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(232, 202, 136, 0.56)';
+  ctx.font = 11 / scale + 'px "JetBrains Mono", monospace';
+  ctx.fillText(labels.equator, 1740, 616);
+  ctx.fillStyle = 'rgba(218, 190, 130, 0.36)';
+  ctx.font = 10 / scale + 'px "JetBrains Mono", monospace';
+  ctx.fillText('23.5°N', 1740, 447);
+  ctx.fillText('23.5°S', 1740, 791);
+  ctx.restore();
+
+  // Ocean & Regional Sea Watermarks
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  ctx.letterSpacing = 4 / scale + 'px';
+  // Major Ocean Titles
+  ctx.fillStyle = 'rgba(221, 225, 203, 0.46)';
+  ctx.font = 'bold ' + 30 / scale + 'px "Noto Serif TC", Georgia, serif';
+  ctx.fillText(labels.pacific, 1850, 668);
+  ctx.fillText(labels.indian, 815, 795);
+  ctx.font = 'bold ' + 24 / scale + 'px "Noto Serif TC", Georgia, serif';
+  ctx.fillText(labels.atlantic, 92, 740);
+  ctx.fillText(labels.atlantic, 2665, 415);
+
+  ctx.letterSpacing = 1 / scale + 'px';
+  // Subtle Regional Sea Labels (classic italic cartography)
+  ctx.fillStyle = 'rgba(197, 226, 221, 0.45)';
+  ctx.font = 'italic ' + 13 / scale + 'px "Noto Serif TC", Georgia, serif';
+  const seas: Array<[string, number, number, number?, number?]> = [
+    ['PHILIPPINE SEA', 1315, 508, 110],
+    ['CORAL SEA', 1458, 753, 90],
+    ['SOUTH CHINA SEA', 1135, 532, 79, -0.55],
+    ['SEA OF JAPAN', 1289, 325, 57, -0.64],
+    ['BERING SEA', 1660, 196],
+    ['NORTH SEA', 264, 210, 50],
+    ['MEDITERRANEAN SEA', 377, 366, 102, 0.1],
+    ['ARABIAN SEA', 740, 522],
+    ['BAY OF BENGAL', 936, 530, 90],
+    ['CARIBBEAN SEA', 2460, 515],
+    ['TASMAN SEA', 1495, 919, 76],
+  ];
+  if (scale > 1.6) {
+    seas.push(
+      ['YELLOW SEA', 1190, 362, 58],
+      ['EAST CHINA SEA', 1210, 415, 75, -0.3],
+      ['KOREA STRAIT', 1248, 375, 32, -0.65],
+      ['SULU SEA', 1171, 561, 42],
+      ['JAVA SEA', 1110, 666, 50],
+      ['SEA OF OKHOTSK', 1405, 236, 98],
+      ['GULF OF ALASKA', 1920, 216, 98],
+    );
+  }
+  for (const [name, sx, sy, width, angle = 0] of seas) {
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(angle);
+    ctx.fillText(name, 0, 0, width);
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 /**
@@ -681,6 +538,7 @@ export function drawSeaLanes(
 ): void {
   const drawnEdges = new Set<string>();
   ctx.save();
+  const scale = Math.max(1, ctx.getTransform().a / 1.5);
   for (const base of Object.values(bases)) {
     for (const nId of base.neighbors) {
       const edgeKey = [base.id, nId].sort().join('--');
@@ -693,13 +551,13 @@ export function drawSeaLanes(
         selectedBaseId != null && (base.id === selectedBaseId || nId === selectedBaseId);
 
       if (isHighlighted) {
-        ctx.setLineDash([7, 5]);
+        ctx.setLineDash([7 / scale, 5 / scale]);
         ctx.strokeStyle = 'rgba(246, 214, 134, 0.72)';
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2.2 / scale;
       } else {
-        ctx.setLineDash([4, 7]);
+        ctx.setLineDash([4 / scale, 7 / scale]);
         ctx.strokeStyle = 'rgba(232, 212, 168, 0.22)';
-        ctx.lineWidth = 1.25;
+        ctx.lineWidth = 1.25 / scale;
       }
       drawCurvedWrappedSegment(ctx, base.x, base.y, nb.x, nb.y, 0.06);
     }
@@ -846,7 +704,8 @@ export function drawBases(
   playerFaction: Faction,
   selectedBaseId: string | null,
   playerOpTarget: string | undefined,
-  timeSec: number
+  timeSec: number,
+  scale = 1
 ): void {
   for (const base of Object.values(bases)) {
     const isSelected = base.id === selectedBaseId;
@@ -855,6 +714,10 @@ export function drawBases(
     const radius = base.isHQ ? 14 : base.portLevel >= 4 ? 10.5 : 8.5;
 
     ctx.save();
+
+    ctx.translate(base.x, base.y);
+    ctx.scale(scale, scale);
+    ctx.translate(-base.x, -base.y);
 
     // Pulsing Operation Target reticle
     if (isOpTarget) {
@@ -1010,7 +873,8 @@ export function drawFleets(
   playerFaction: Faction,
   selectedFleetId: string | null,
   supplyTag: string,
-  timeSec: number
+  timeSec: number,
+  scale = 1
 ): void {
   const dockedOffsets: Record<string, number> = {};
 
@@ -1023,8 +887,8 @@ export function drawFleets(
     if (fleet.baseId) {
       const count = dockedOffsets[fleet.baseId] ?? 0;
       dockedOffsets[fleet.baseId] = count + 1;
-      drawX += 20 + count * 18;
-      drawY -= 16;
+      drawX += (20 + count * 18) * scale;
+      drawY -= 16 * scale;
     }
 
     // Determine heading angle when at sea and moving
@@ -1058,6 +922,7 @@ export function drawFleets(
 
     ctx.save();
     ctx.translate(drawX, drawY);
+    ctx.scale(scale, scale);
 
     // Animated V-shaped sea wake when sailing
     if (isMovingAtSea) {

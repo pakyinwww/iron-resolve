@@ -334,7 +334,17 @@ export interface FactionState {
   victoryPoints: number;
 }
 
+export interface LandShipment {
+  lineId: string;
+  from: string;
+  to: string;
+  arrival: number;
+  fuel: number;
+  ammo: number;
+}
+
 export interface GameState {
+  landShipments: LandShipment[];
   screen: 'TITLE' | 'PLAYING';
   scenarioId: string;
   playerFaction: Faction;

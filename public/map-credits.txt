@@ -1,0 +1,12 @@
+Physical geography
+Natural Earth, public domain. Rivers, lakes and mountain regions from 1:50m physical layers.
+https://www.naturalearthdata.com/downloads/50m-physical-vectors/
+Coasts from Natural Earth via world-atlas 2.0.2. See world-atlas-LICENSE.txt.
+
+Optional 1938 reference layer (borders-1938.txt)
+Derived from Historical Basemaps by André Ourednik and contributors.
+https://github.com/aourednik/historical-basemaps/blob/master/geojson/world_1938.geojson
+Modified 2026-12-15 by the Iron Ocean project. Shared edges extracted, projected
+and quantized as an SVG path. These approximate boundaries do not show wartime control.
+The separate historical layer is licensed under GPL v3. See borders-LICENSE.txt.
+Source GeoJSON and conversion script are provided alongside the layer.

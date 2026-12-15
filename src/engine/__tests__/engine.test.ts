@@ -25,7 +25,7 @@ describe('IRON OCEAN Global World Engine', () => {
     expect(route.length).toBeGreaterThan(1);
     expect(route[route.length - 1]).toBe('new_york');
 
-    // Wrap-around distance across Atlantic seam (New York x=2562 to Scapa Flow x=205) should be ~466px, not >2300px
+    // The shortest Atlantic crossing uses the horizontal wrap.
     const ny = state.bases['new_york'];
     const scapa = state.bases['scapa_flow'];
     expect(getDistance(ny.x, ny.y, scapa.x, scapa.y)).toBeLessThan(600);

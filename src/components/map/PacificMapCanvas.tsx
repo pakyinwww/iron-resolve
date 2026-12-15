@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Compass, Crosshair, Globe, Minus, Plus, RotateCcw } from 'lucide-react';
+import { Compass, Crosshair, Globe, Minus, Plus, RotateCcw, TrainFront } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { isPointOnLand, WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
+import { isPointOnLand } from './coastTiles';
+import { drawLandRoutes } from './landRoutes';
+import { WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
 import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 import { Base, Fleet, isHostile } from '../../types/game';
@@ -15,12 +17,12 @@ import {
 
 const MAP_W = WORLD_MAP_W;
 const MAP_H = WORLD_MAP_H;
+const markerScale = (zoom: number) => Math.min(1, 1.35 / zoom);
 
 /** Converts map pixel coordinates into approximate nautical latitude / longitude text. */
 function formatNauticalCoords(mx: number, my: number): string {
-  // Equator is y=625, poles roughly y=0..1100
   const latDeg = Math.round(((625 - my) / 550) * 75);
-  const clampedLat = Math.max(-75, Math.min(75, latDeg));
+  const clampedLat = Math.max(-90, Math.min(90, latDeg));
   const latStr = `${Math.abs(clampedLat)}°${clampedLat >= 0 ? 'N' : 'S'}`;
 
   // Prime meridian x=240, 180° at x=1640 (1400px = 180°)
@@ -35,7 +37,7 @@ export const PacificMapCanvas: React.FC = () => {
   const { t, i18n } = useTranslation();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const staticChartRef = useRef<{ lang: string; canvas: HTMLCanvasElement } | null>(null);
+  const staticChartRef = useRef<ReturnType<typeof buildStaticMapCanvas> | null>(null);
 
   const bases = useGameStore((s) => s.bases);
   const fleets = useGameStore((s) => s.fleets);
@@ -51,6 +53,27 @@ export const PacificMapCanvas: React.FC = () => {
 
   const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 0.82 });
   const [waypointMode, setWaypointMode] = useState(false);
+  const [showLand, setShowLand] = useState(true);
+  const [showBorders, setShowBorders] = useState(false);
+  const [borders, setBorders] = useState<Path2D | null>(null);
+  const landShipments = useGameStore(s => s.landShipments);
+  const dayCount = useGameStore(s => s.dayCount);
+  useEffect(() => {
+    if (!showBorders || borders) return;
+    const controller = new AbortController();
+    fetch(import.meta.env.BASE_URL + 'borders-1938.txt', { signal: controller.signal })
+      .then(response => {
+        if (!response.ok) throw Error('Missing border layer');
+        return response.text();
+      })
+      .then(data => {
+        const path = new Path2D();
+        path.addPath(new Path2D(data), new DOMMatrix().scale(0.1));
+        setBorders(path);
+      })
+      .catch(() => { if (!controller.signal.aborted) setShowBorders(false); });
+    return () => controller.abort();
+  }, [showBorders, borders]);
   const [dragging, setDragging] = useState(false);
   const [cursorCoords, setCursorCoords] = useState<string | null>(null);
   const dragStartRef = useRef({ mx: 0, my: 0, cx: 0, cy: 0, moved: false });
@@ -63,6 +86,7 @@ export const PacificMapCanvas: React.FC = () => {
 
   // Store latest render inputs in a ref so the 60fps animation loop stays stable
   const renderStateRef = useRef({
+    showLand, showBorders, borders, landShipments, dayCount,
     bases,
     fleets,
     ships,
@@ -75,6 +99,7 @@ export const PacificMapCanvas: React.FC = () => {
   });
 
   renderStateRef.current = {
+    showLand, showBorders, borders, landShipments, dayCount,
     bases,
     fleets,
     ships,
@@ -88,15 +113,12 @@ export const PacificMapCanvas: React.FC = () => {
 
   // Build or rebuild cached static chart when language changes
   useEffect(() => {
-    staticChartRef.current = {
-      lang: i18n.language,
-      canvas: buildStaticMapCanvas({
-        equator: t('map.equator'),
-        pacific: t('map.oceans.pacific'),
-        indian: t('map.oceans.indian'),
-        atlantic: t('map.oceans.atlantic'),
-      }),
-    };
+    staticChartRef.current = buildStaticMapCanvas({
+      equator: t('map.equator'),
+      pacific: t('map.oceans.pacific'),
+      indian: t('map.oceans.indian'),
+      atlantic: t('map.oceans.atlantic'),
+    });
   }, [i18n.language, t]);
 
   // Fit initial view once container mounts
@@ -168,12 +190,20 @@ export const PacificMapCanvas: React.FC = () => {
         ctx.scale(st.camera.zoom, st.camera.zoom);
 
         // 1. Pre-rendered Vintage Nautical World Chart
-        if (staticChartRef.current) {
-          ctx.drawImage(staticChartRef.current.canvas, 0, 0);
+        staticChartRef.current?.(ctx);
+        if (st.showBorders && st.borders) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(94, 48, 40, 0.68)';
+          ctx.lineWidth = 1.15 / st.camera.zoom;
+          ctx.setLineDash([4 / st.camera.zoom, 2 / st.camera.zoom]);
+          ctx.stroke(st.borders);
+          ctx.restore();
         }
+        const scale = markerScale(st.camera.zoom);
 
         // 2. Curved Sea Lanes (highlights connected lanes on base selection)
         drawSeaLanes(ctx, st.bases, st.selectedBaseId);
+        if (st.showLand) drawLandRoutes(ctx, st, st.camera.zoom);
 
         // 3. Animated Fleet Routes, Waypoints & Radar Patrol Sweeps
         drawFleetRoutes(
@@ -193,7 +223,8 @@ export const PacificMapCanvas: React.FC = () => {
           st.playerFaction,
           st.selectedBaseId,
           playerOpTarget,
-          timeSec
+          timeSec,
+          scale
         );
 
         // 5. Warship Fleet Tokens & Sea Wakes
@@ -204,7 +235,8 @@ export const PacificMapCanvas: React.FC = () => {
           st.playerFaction,
           st.selectedFleetId,
           st.supplyTag,
-          timeSec
+          timeSec,
+          scale
         );
 
         ctx.restore();
@@ -232,6 +264,7 @@ export const PacificMapCanvas: React.FC = () => {
     if (!rect) return {};
     const { mx, my } = screenToMap(clientX - rect.left, clientY - rect.top);
 
+    const scale = markerScale(camera.zoom);
     // Check fleets first
     const dockedOffsets: Record<string, number> = {};
     for (const fleet of Object.values(fleets)) {
@@ -241,17 +274,17 @@ export const PacificMapCanvas: React.FC = () => {
       if (fleet.baseId) {
         const count = dockedOffsets[fleet.baseId] ?? 0;
         dockedOffsets[fleet.baseId] = count + 1;
-        fx += 20 + count * 18;
-        fy -= 16;
+        fx += (20 + count * 18) * scale;
+        fy -= 16 * scale;
       }
-      if (Math.hypot(mx - fx, my - fy) <= 16) {
+      if (Math.hypot(mx - fx, my - fy) <= 16 * scale) {
         return { fleet };
       }
     }
 
     // Check bases
     for (const base of Object.values(bases)) {
-      if (Math.hypot(mx - base.x, my - base.y) <= 18) {
+      if (Math.hypot(mx - base.x, my - base.y) <= 18 * scale) {
         return { base };
       }
     }
@@ -343,7 +376,8 @@ export const PacificMapCanvas: React.FC = () => {
     if (!rect) return false;
     const { mx, my } = screenToMap(clientX - rect.left, clientY - rect.top);
     if (mx < 10 || mx > MAP_W - 10 || my < 10 || my > MAP_H - 10) return false;
-    if (isPointOnLand(mx, my)) return false;
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!ctx || isPointOnLand(ctx, mx, my)) return false;
 
     dispatchFleetToSea(selFleet.id, mx, my);
     return true;
@@ -379,7 +413,7 @@ export const PacificMapCanvas: React.FC = () => {
     const pivotX = sx ?? el.clientWidth / 2;
     const pivotY = sy ?? el.clientHeight / 2;
     setCamera((c) => {
-      const nextZoom = Math.max(0.35, Math.min(2.2, c.zoom * factor));
+      const nextZoom = Math.max(0.35, Math.min(6, c.zoom * factor));
       const ratio = nextZoom / c.zoom;
       return {
         zoom: nextZoom,
@@ -460,6 +494,16 @@ export const PacificMapCanvas: React.FC = () => {
       </div>
 
       {/* Map Controls Bottom-Left */}
+      <div className="absolute bottom-16 left-4 z-10 flex items-center gap-1 rounded border border-[#c5a059]/60 bg-[#0c1b2e]/90 p-1 text-[11px] text-[#f3e6c8]">
+        <button aria-pressed={showLand} title={t('rail.toggle')} onClick={() => setShowLand(!showLand)}
+          className="flex items-center gap-1 rounded px-2 py-1 aria-pressed:bg-[#c5a059] aria-pressed:text-[#102136]">
+          <TrainFront size={14} />{t('rail.title')}
+        </button>
+        <button aria-pressed={showBorders} onClick={() => setShowBorders(!showBorders)}
+          className="rounded px-2 py-1 aria-pressed:bg-[#c5a059] aria-pressed:text-[#102136]">
+          {t('rail.borders')}
+        </button>
+      </div>
       <div className="absolute bottom-4 left-4 z-10 flex items-center gap-1.5 rounded-md border border-[#c5a059]/65 bg-[#0c1b2e]/90 p-1.5 text-[#f3e6c8] shadow-xl backdrop-blur-md">
         <button
           onClick={() => zoomAtPoint(1.18)}

@@ -1,4 +1,5 @@
 import { formatGameDate } from '../data/scenarios';
+import { settleLand } from './landTransport';
 import { createShipFromBlueprint, SHIP_BLUEPRINTS } from '../data/ships';
 import { TECH_TREE } from '../data/tech';
 import i18n from '../i18n';
@@ -511,6 +512,14 @@ export function advanceOneDay(prevState: GameState): GameState {
     fleets,
     telegrams,
   };
+
+  nextState.landShipments = settleLand(nextState, (job, cut) => {
+    const base = getBaseName(bases[job.to]);
+    nextState.telegrams = pushTelegram(nextState.telegrams, nextDay, dateStr,
+      i18n.t(cut ? 'rail.cut' : 'rail.arrived', { base }),
+      i18n.t(cut ? 'rail.interrupted' : 'rail.cargo', { fuel: job.fuel, ammo: job.ammo }),
+      'LOGISTICS');
+  });
 
   // 8. Run Strategic AI every 6 days for all non-player factions
   if (nextDay % 6 === 0) {

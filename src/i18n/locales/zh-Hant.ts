@@ -140,6 +140,15 @@ export const zhHant = {
     seaFallback: '海面',
     opCapture: '奪取 {{base}}',
   },
+  rail: {
+    title: '陸路運輸', borders: '1938 年參考國界', toggle: '顯示陸運線',
+    help: '每線限一班，最多運送 600 燃料及 400 彈藥。雙向線調撥港口庫存，單向線由內陸站以石油、鋼材等量換取補給。',
+    send: '發往{{base}}', days: '{{days}} 天', eta: '還有 {{days}} 天',
+    cargo: '燃料 {{fuel}} · 彈藥 {{ammo}}', cost: '石油 −{{fuel}} · 鋼材 −{{ammo}}',
+    full: '庫存不足或已滿', arrived: '陸運抵達 · {{base}}', cut: '陸運中斷 · {{base}}',
+    interrupted: '沿線基地失守，運輸取消。物資退回仍受控制的出發地，超出倉容量的部分損失。',
+    cairo: '開羅', melbourne: '墨爾本', johannesburg: '約翰尼斯堡', baguio: '碧瑤',
+  },
   map: {
     equator: 'EQUATOR 0°',
     oceans: {
