@@ -30,8 +30,8 @@ export const FACTION_META: Record<
   }
 > = {
   IJN: {
-    name: '日本帝國聯合艦隊',
-    shortName: '日本 IJN',
+    name: '大日本帝國大本營',
+    shortName: '日本大本營',
     hqBaseId: 'kure',
     alliance: 'AXIS',
     color: '#c0392b',
@@ -39,8 +39,8 @@ export const FACTION_META: Record<
     flagLabel: '旭日旗',
   },
   KMS: {
-    name: '德國海軍 (Kriegsmarine)',
-    shortName: '德國 KMS',
+    name: '德國國防軍最高統帥部 (OKW)',
+    shortName: '德國 OKW',
     hqBaseId: 'kiel',
     alliance: 'AXIS',
     color: '#5c6670',
@@ -48,8 +48,8 @@ export const FACTION_META: Record<
     flagLabel: '鐵十字',
   },
   USN: {
-    name: '美國海軍 (USN)',
-    shortName: '美國 USN',
+    name: '美軍參謀長聯席會議 (JCS)',
+    shortName: '美國聯軍',
     hqBaseId: 'san_francisco',
     alliance: 'ALLIES',
     color: '#1f6aa5',
@@ -57,8 +57,8 @@ export const FACTION_META: Record<
     flagLabel: '星條旗',
   },
   USSR: {
-    name: '蘇聯海軍',
-    shortName: '蘇聯 USSR',
+    name: '蘇聯最高統帥部 (Stavka)',
+    shortName: '蘇聯紅軍',
     hqBaseId: 'murmansk',
     alliance: 'ALLIES',
     color: '#d97706',
@@ -66,13 +66,13 @@ export const FACTION_META: Record<
     flagLabel: '紅星旗',
   },
   RN: {
-    name: '英國皇家海軍 (RN)',
-    shortName: '英國 RN',
+    name: '大英帝國聯合參謀部',
+    shortName: '大英帝國',
     hqBaseId: 'scapa_flow',
     alliance: 'ALLIES',
     color: '#2e8b57',
     badgeBg: '#257047',
-    flagLabel: '白船旗',
+    flagLabel: '聯合旗',
   },
 };
 
@@ -88,9 +88,11 @@ export type FleetMission =
   | 'BOMBARD'
   | 'INVADE';
 
-export type BattlePhase = 'RECON' | 'AIR' | 'SURFACE' | 'PURSUIT' | 'RESULT';
+export type BattlePhase = 'RECON' | 'AIR' | 'SURFACE' | 'LAND' | 'PURSUIT' | 'RESULT';
 
 export type TacticalStance = 'ALL_OUT' | 'CARRIER_STANDOFF' | 'NIGHT_TORPEDO' | 'RETREAT';
+
+export type LandTactic = 'SHORE_BARRAGE' | 'AIR_SUPPORT' | 'ENCIRCLE' | 'WITHDRAW';
 
 export type GameSpeed = 0 | 1 | 2 | 4;
 
@@ -291,15 +293,33 @@ export interface BattleLogEntry {
   highlight?: Faction | 'NEUTRAL' | 'CRITICAL';
 }
 
+export interface LandBattleState {
+  mode: 'AMPHIBIOUS' | 'OVERLAND';
+  round: number;
+  maxRounds: number;
+  attackerTroops: number;
+  attackerMaxTroops: number;
+  defenderTroops: number;
+  defenderMaxTroops: number;
+  fortHp: number;
+  maxFortHp: number;
+  navalSupportPower: number;
+  airSupportPower: number;
+  lastTactic: LandTactic | null;
+  outcome: 'ONGOING' | 'CAPTURED' | 'REPULSED' | 'WITHDRAWN';
+}
+
 export interface BattleState {
   id: string;
+  battleType?: 'NAVAL' | 'OVERLAND';
   locationName: string;
   locationX: number;
   locationY: number;
   baseId: string | null; // if battle happens at a base
+  attackerBaseId?: string | null; // origin base for overland assaults
   attackerFaction: Faction;
   defenderFaction: Faction;
-  attackerFleetId: string;
+  attackerFleetId: string | null;
   defenderFleetId: string | null; // null if attacking undefended base
   phase: BattlePhase;
   stance: TacticalStance;
@@ -313,6 +333,7 @@ export interface BattleState {
   baseDamageDealt: number;
   garrisonDamageDealt: number;
   baseCaptured: boolean;
+  landBattle?: LandBattleState | null;
   logs: BattleLogEntry[];
   animationSeed: number;
 }
@@ -376,6 +397,6 @@ export interface GameState {
   activeBattle: BattleState | null;
   selectedBaseId: string | null;
   selectedFleetId: string | null;
-  activePanel: 'NONE' | 'BASE' | 'FLEET' | 'SHIPYARD' | 'LOGISTICS' | 'TECH' | 'INTEL';
+  activePanel: 'NONE' | 'BASE' | 'ARMY' | 'FLEET' | 'SHIPYARD' | 'LOGISTICS' | 'TECH' | 'INTEL';
   winner: Alliance | null;
 }

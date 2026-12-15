@@ -95,6 +95,7 @@ export const PacificMapCanvas: React.FC = () => {
     selectedBaseId,
     selectedFleetId,
     playerFaction,
+    scenarioId,
     factions,
     supplyTag: t('map.supplyTag'),
   });
@@ -108,6 +109,7 @@ export const PacificMapCanvas: React.FC = () => {
     selectedBaseId,
     selectedFleetId,
     playerFaction,
+    scenarioId,
     factions,
     supplyTag: t('map.supplyTag'),
   };

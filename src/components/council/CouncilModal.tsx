@@ -13,6 +13,7 @@ export const CouncilModal: React.FC = () => {
   const factions = useGameStore((s) => s.factions);
   const bases = useGameStore((s) => s.bases);
   const negotiate = useGameStore((s) => s.negotiate);
+  const setCouncilAllocation = useGameStore((s) => s.setCouncilAllocation);
   const confirmCouncil = useGameStore((s) => s.confirmCouncil);
 
   const [selectedTarget, setSelectedTarget] = useState<string>(
@@ -27,8 +28,14 @@ export const CouncilModal: React.FC = () => {
     .sort((a, b) => b.strategicValue - a.strategicValue);
 
   const effectiveTarget = selectedTarget || enemyBases[0]?.id || '';
-  const ratio = council.navyShare / 100;
+  const navyRatio = council.navyShare / 100;
+  const armyRatio = council.armyShare / 100;
   const numLocale = i18n.language === 'en' ? 'en-US' : 'zh-Hant';
+  const estFunds = Math.round(council.quarterlyPool.funds * (0.7 + navyRatio * 0.25 + armyRatio * 0.25));
+  const estSteel = Math.round(council.quarterlyPool.steel * (0.55 + navyRatio * 0.65));
+  const estOil = Math.round(council.quarterlyPool.oil * (0.55 + navyRatio * 0.65));
+  const estAlu = Math.round(council.quarterlyPool.aluminum * (0.6 + navyRatio * 0.5));
+  const estGarrisonBonus = Math.round(armyRatio * 140);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs">
@@ -72,30 +79,68 @@ export const CouncilModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Estimated Naval Resource Grant */}
-            <div className="mt-3 grid grid-cols-4 gap-2 rounded bg-[#efe4cc] p-2.5 text-center font-mono text-[11px]">
+            {/* Direct Supreme Command Budget Allocation */}
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded bg-[#f4ead5] px-3 py-2">
+              <div className="flex items-center gap-1.5">
+                {[
+                  { label: t('council.doctrineNavy'), val: 65 },
+                  { label: t('council.doctrineBalanced'), val: 50 },
+                  { label: t('council.doctrineArmy'), val: 35 },
+                ].map((preset) => (
+                  <button
+                    key={preset.val}
+                    onClick={() => setCouncilAllocation(preset.val)}
+                    className={`rounded px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                      Math.abs(council.navyShare - preset.val) <= 3
+                        ? 'bg-[#102136] text-[#f5d57a]'
+                        : 'border border-[#8c6d3f]/50 bg-white text-[#102136] hover:bg-[#e8dcc0]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="range"
+                min={25}
+                max={75}
+                step={5}
+                value={council.navyShare}
+                onChange={(e) => setCouncilAllocation(Number(e.target.value))}
+                className="w-36 accent-[#184e77]"
+              />
+            </div>
+
+            {/* Estimated Joint Armed Forces Grant */}
+            <div className="mt-3 grid grid-cols-5 gap-2 rounded bg-[#efe4cc] p-2.5 text-center font-mono text-[11px]">
               <div>
                 <div className="text-[#6b532e]">{t('council.grantFunds')}</div>
                 <div className="font-bold text-[#102136]">
-                  +{Math.round(council.quarterlyPool.funds * ratio).toLocaleString(numLocale)}
+                  +{estFunds.toLocaleString(numLocale)}
                 </div>
               </div>
               <div>
                 <div className="text-[#6b532e]">{t('council.grantSteel')}</div>
                 <div className="font-bold text-[#102136]">
-                  +{Math.round(council.quarterlyPool.steel * ratio).toLocaleString(numLocale)}
+                  +{estSteel.toLocaleString(numLocale)}
                 </div>
               </div>
               <div>
                 <div className="text-[#6b532e]">{t('council.grantOil')}</div>
                 <div className="font-bold text-[#102136]">
-                  +{Math.round(council.quarterlyPool.oil * ratio).toLocaleString(numLocale)}
+                  +{estOil.toLocaleString(numLocale)}
                 </div>
               </div>
               <div>
                 <div className="text-[#6b532e]">{t('council.grantAluminum')}</div>
                 <div className="font-bold text-[#102136]">
-                  +{Math.round(council.quarterlyPool.aluminum * ratio).toLocaleString(numLocale)}
+                  +{estAlu.toLocaleString(numLocale)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[#6b532e]">{t('council.grantArmy')}</div>
+                <div className="font-bold text-[#7f1c29]">
+                  +{estGarrisonBonus}
                 </div>
               </div>
             </div>

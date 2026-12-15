@@ -18,6 +18,8 @@ import {
   Faction,
   FACTION_META,
   GameState,
+  LandBattleState,
+  LandTactic,
   Ship,
   TacticalStance,
 } from '../types/game';
@@ -188,10 +190,12 @@ export function initiateBattle(
 
   return {
     id: `battle_${state.dayCount}_${attackerFleetId}`,
+    battleType: 'NAVAL',
     locationName,
     locationX: base ? base.x : atkFleet.x,
     locationY: base ? base.y : atkFleet.y,
     baseId,
+    attackerBaseId: null,
     attackerFaction,
     defenderFaction,
     attackerFleetId,
@@ -208,8 +212,146 @@ export function initiateBattle(
     baseDamageDealt: 0,
     garrisonDamageDealt: 0,
     baseCaptured: false,
+    landBattle: null,
     logs,
     animationSeed: Date.now() % 10000,
+  };
+}
+
+export function initiateOverlandBattle(
+  state: GameState,
+  fromBaseId: string,
+  toBaseId: string
+): BattleState {
+  const origin = state.bases[fromBaseId];
+  const target = state.bases[toBaseId];
+  if (!origin || !target) throw new Error('Invalid overland battle bases');
+
+  const attackerFaction = origin.faction;
+  const defenderFaction = target.faction;
+  const weatherRoll = (state.dayCount * 13 + origin.garrison) % 10;
+  const weather: BattleState['weather'] =
+    weatherRoll < 6 ? 'CLEAR' : weatherRoll < 9 ? 'CLOUDY' : 'SQUALL';
+
+  const attackerTroops = Math.max(80, Math.round(origin.garrison * 0.7));
+  const defenderTroops = Math.max(0, target.garrison);
+  const maxFortHp = Math.max(100, target.fortLevel * 100);
+  const airSupportPower = origin.landBombers * 2 + Math.round(origin.landFighters * 0.6);
+
+  const locationName = i18n.t('battle.locationOverland', {
+    from: getBaseName(origin),
+    to: getBaseName(target),
+  });
+
+  const landBattle: LandBattleState = {
+    mode: 'OVERLAND',
+    round: 1,
+    maxRounds: 3,
+    attackerTroops,
+    attackerMaxTroops: attackerTroops,
+    defenderTroops,
+    defenderMaxTroops: Math.max(1, defenderTroops),
+    fortHp: maxFortHp,
+    maxFortHp,
+    navalSupportPower: 0,
+    airSupportPower,
+    lastTactic: null,
+    outcome: 'ONGOING',
+  };
+
+  const logs: BattleLogEntry[] = [
+    {
+      phase: 'LAND',
+      text: i18n.t('battle.logs.overlandStart', {
+        from: getBaseName(origin),
+        to: getBaseName(target),
+        atkTroops: attackerTroops,
+        defTroops: defenderTroops,
+        weather: getWeatherLabel(weather),
+      }),
+      highlight: attackerFaction,
+    },
+  ];
+
+  return {
+    id: `land_${state.dayCount}_${fromBaseId}_${toBaseId}`,
+    battleType: 'OVERLAND',
+    locationName,
+    locationX: target.x,
+    locationY: target.y,
+    baseId: toBaseId,
+    attackerBaseId: fromBaseId,
+    attackerFaction,
+    defenderFaction,
+    attackerFleetId: null,
+    defenderFleetId: null,
+    phase: 'LAND',
+    stance: 'ALL_OUT',
+    isNight: false,
+    weather,
+    reconWinner: 'TIE',
+    attackerReconScore: 50,
+    defenderReconScore: 50,
+    attackerShips: [],
+    defenderShips: [],
+    baseDamageDealt: 0,
+    garrisonDamageDealt: 0,
+    baseCaptured: false,
+    landBattle,
+    logs,
+    animationSeed: (Date.now() + state.dayCount * 31) % 10000,
+  };
+}
+
+function createAmphibiousLandBattle(
+  state: GameState,
+  battle: BattleState,
+  base: Base,
+  atkAdm: Admiral | null
+): LandBattleState {
+  const aliveSnaps = battle.attackerShips.filter((s) => !s.sunk && s.hp > 0);
+  let baseTroops = 0;
+  let navalFirepower = 0;
+  let carrierPlanes = 0;
+
+  for (const sn of aliveSnaps) {
+    const sh = state.ships[sn.shipId];
+    if (!sh) continue;
+    if (sh.shipClass === 'AO') baseTroops += 180;
+    else if (sh.shipClass === 'BB') baseTroops += 75;
+    else if (sh.shipClass === 'CA') baseTroops += 55;
+    else if (sh.shipClass === 'CL') baseTroops += 45;
+    else if (sh.shipClass === 'DD') baseTroops += 35;
+    else if (sh.shipClass === 'CV' || sh.shipClass === 'CVL') baseTroops += 30;
+    else baseTroops += 20;
+
+    navalFirepower += sh.firepower;
+    carrierPlanes += sn.planesAfter;
+  }
+
+  const armyShare = 100 - (state.factions[battle.attackerFaction]?.navyBudgetShare ?? 50);
+  const armyMult = 0.85 + (armyShare / 100) * 0.35;
+  const admMult = atkAdm ? 1 + atkAdm.command / 250 : 1;
+  const attackerTroops = Math.max(120, Math.min(950, Math.round(baseTroops * armyMult * admMult)));
+
+  const defenderTroops = Math.max(0, base.garrison - battle.garrisonDamageDealt);
+  const maxFortHp = Math.max(100, base.fortLevel * 100);
+  const fortHp = Math.max(0, maxFortHp - Math.round(battle.baseDamageDealt * 0.3));
+
+  return {
+    mode: 'AMPHIBIOUS',
+    round: 1,
+    maxRounds: 3,
+    attackerTroops,
+    attackerMaxTroops: attackerTroops,
+    defenderTroops,
+    defenderMaxTroops: Math.max(1, defenderTroops),
+    fortHp,
+    maxFortHp,
+    navalSupportPower: Math.round(navalFirepower / 8),
+    airSupportPower: carrierPlanes,
+    lastTactic: null,
+    outcome: 'ONGOING',
   };
 }
 
@@ -257,7 +399,8 @@ function dealDamageToTargets(
 
 export function advanceBattlePhase(
   state: GameState,
-  chosenStance?: TacticalStance
+  chosenStance?: TacticalStance,
+  chosenLandTactic?: LandTactic
 ): BattleState {
   const battle = state.activeBattle;
   if (!battle) throw new Error('No active battle');
@@ -268,6 +411,7 @@ export function advanceBattlePhase(
     stance: chosenStance ?? battle.stance,
     attackerShips: battle.attackerShips.map((s) => ({ ...s })),
     defenderShips: battle.defenderShips.map((s) => ({ ...s })),
+    landBattle: battle.landBattle ? { ...battle.landBattle } : null,
     logs: [...battle.logs],
     animationSeed: battle.animationSeed + 137,
   };
@@ -278,11 +422,11 @@ export function advanceBattlePhase(
     return seed / 4294967296;
   };
 
-  const atkFleet = state.fleets[next.attackerFleetId];
+  const atkFleet = next.attackerFleetId ? state.fleets[next.attackerFleetId] : null;
   const defFleet = next.defenderFleetId ? state.fleets[next.defenderFleetId] : null;
   const base = next.baseId ? state.bases[next.baseId] : null;
 
-  const atkAdm = atkFleet.admiralId ? state.admirals[atkFleet.admiralId] : null;
+  const atkAdm = atkFleet?.admiralId ? state.admirals[atkFleet.admiralId] : null;
   const defAdm = defFleet?.admiralId ? state.admirals[defFleet.admiralId] : null;
 
   const atkTech = getFactionTechBonuses(state.factions[next.attackerFaction].completedTechIds);
@@ -620,15 +764,20 @@ export function advanceBattlePhase(
       });
     }
 
-    // Shore bombardment / Amphibious invasion if attacking an enemy base
-    if (base && base.faction === next.defenderFaction) {
+    // Shore bombardment / Pre-landing barrage if attacking an enemy base
+    if (base && base.faction === next.defenderFaction && atkFleet) {
       const defFleetAlive = next.defenderShips.some((s) => !s.sunk);
       if (!defFleetAlive || atkFleet.mission === 'BOMBARD' || atkFleet.mission === 'INVADE') {
         const bombardPower = Math.round(atkSurf.gun * 0.45);
-        const garrisonDmg =
+        const rawGarrisonDmg =
           atkFleet.mission === 'INVADE'
-            ? Math.round(bombardPower * 0.85 + next.attackerShips.filter((s) => !s.sunk).length * 28)
+            ? Math.round(bombardPower * 0.55 + next.attackerShips.filter((s) => !s.sunk).length * 16)
             : Math.round(bombardPower * 0.45);
+        // For INVADE without defending fleet, leave surviving defenders for the dedicated LAND phase
+        const garrisonDmg =
+          atkFleet.mission === 'INVADE' && !defFleetAlive && base.garrison > 40
+            ? Math.min(rawGarrisonDmg, Math.max(0, base.garrison - 40))
+            : rawGarrisonDmg;
         next.baseDamageDealt += bombardPower;
         next.garrisonDamageDealt += garrisonDmg;
 
@@ -657,30 +806,30 @@ export function advanceBattlePhase(
           ),
           highlight: next.attackerFaction,
         });
-
-        if (
-          atkFleet.mission === 'INVADE' &&
-          !defFleetAlive &&
-          base.garrison - next.garrisonDamageDealt <= 0
-        ) {
-          next.baseCaptured = true;
-          next.logs.push({
-            phase: 'SURFACE',
-            text: i18n.t('battle.logs.baseCaptured', {
-              base: getBaseName(base),
-              faction: next.attackerFaction,
-            }),
-            highlight: 'CRITICAL',
-          });
-        }
       }
     }
 
     return next;
   }
 
-  // ---------------- PHASE: SURFACE -> PURSUIT / RESULT ----------------
+  // ---------------- PHASE: SURFACE -> LAND or RESULT ----------------
   if (next.phase === 'SURFACE') {
+    if (canEnterLandPhase(state, next) && base) {
+      next.phase = 'LAND';
+      next.landBattle = createAmphibiousLandBattle(state, next, base, atkAdm);
+      next.logs.push({
+        phase: 'LAND',
+        text: i18n.t('battle.logs.landingStart', {
+          base: getBaseName(base),
+          atkTroops: next.landBattle.attackerTroops,
+          defTroops: next.landBattle.defenderTroops,
+          fortHp: next.landBattle.fortHp,
+        }),
+        highlight: next.attackerFaction,
+      });
+      return next;
+    }
+
     next.phase = 'RESULT';
     const atkSunk = next.attackerShips.filter((s) => s.sunk).length;
     const defSunk = next.defenderShips.filter((s) => s.sunk).length;
@@ -697,7 +846,143 @@ export function advanceBattlePhase(
     return next;
   }
 
+  // ---------------- PHASE: LAND (multi-round ground combat) ----------------
+  if (next.phase === 'LAND' && next.landBattle && base) {
+    const lb = next.landBattle;
+    const tactic: LandTactic = chosenLandTactic ?? 'SHORE_BARRAGE';
+    lb.lastTactic = tactic;
+
+    if (tactic === 'WITHDRAW') {
+      lb.outcome = 'WITHDRAWN';
+      next.phase = 'RESULT';
+      next.logs.push({
+        phase: 'LAND',
+        text: i18n.t('battle.logs.landWithdraw', {
+          faction: next.attackerFaction,
+          base: getBaseName(base),
+          troops: lb.attackerTroops,
+        }),
+        highlight: 'NEUTRAL',
+      });
+      return next;
+    }
+
+    const armyShare = 100 - (state.factions[next.attackerFaction]?.navyBudgetShare ?? 50);
+    const armyMult = 0.88 + (armyShare / 100) * 0.3;
+    const weatherAirMult = next.weather === 'SQUALL' ? 0.6 : 1;
+
+    let atkMult = 1.0;
+    let fortDmgMult = 1.0;
+    let defFireMult = 1.0;
+    let fortBypass = 0.45;
+    let supportBonus = 0;
+
+    if (tactic === 'SHORE_BARRAGE') {
+      atkMult = 1.25;
+      fortDmgMult = 1.55;
+      defFireMult = 1.18;
+      supportBonus =
+        lb.mode === 'AMPHIBIOUS'
+          ? Math.round(lb.navalSupportPower * 0.65)
+          : Math.round(lb.attackerTroops * 0.08 + 20);
+    } else if (tactic === 'AIR_SUPPORT') {
+      atkMult = 1.05;
+      fortDmgMult = 1.05;
+      defFireMult = 0.85;
+      supportBonus = Math.round(lb.airSupportPower * 0.85 * weatherAirMult);
+    } else if (tactic === 'ENCIRCLE') {
+      atkMult = 0.95;
+      fortDmgMult = 0.8;
+      defFireMult = 0.65;
+      fortBypass = 0.28;
+    }
+
+    const fortMitigation = Math.max(0.5, 1 - (lb.fortHp / 500) * fortBypass);
+    const varianceAtk = 0.85 + rng() * 0.3;
+    const varianceDef = 0.85 + rng() * 0.3;
+
+    const rawFortDmg = Math.round(
+      ((lb.attackerTroops * 0.14 + supportBonus * 0.7 + 22) * fortDmgMult) * varianceAtk
+    );
+    const fortDmg = Math.min(lb.fortHp, Math.max(0, rawFortDmg));
+    lb.fortHp = Math.max(0, lb.fortHp - fortDmg);
+
+    const rawDefLoss = Math.round(
+      ((lb.attackerTroops * 0.36 + 38) * atkMult * armyMult * fortMitigation + supportBonus) *
+        varianceAtk
+    );
+    const defLoss = Math.min(lb.defenderTroops, Math.max(12, rawDefLoss));
+    lb.defenderTroops = Math.max(0, lb.defenderTroops - defLoss);
+
+    const rawAtkLoss = Math.round(
+      (lb.defenderTroops * 0.26 + lb.fortHp * 0.14 + 14) * defFireMult * varianceDef
+    );
+    const atkLoss =
+      lb.defenderTroops <= 0 && lb.fortHp <= 0
+        ? Math.min(lb.attackerTroops, Math.round(rawAtkLoss * 0.4))
+        : Math.min(lb.attackerTroops, Math.max(8, rawAtkLoss));
+    lb.attackerTroops = Math.max(0, lb.attackerTroops - atkLoss);
+
+    next.garrisonDamageDealt += defLoss;
+    next.baseDamageDealt += fortDmg;
+
+    next.logs.push({
+      phase: 'LAND',
+      text: i18n.t('battle.logs.landRound', {
+        round: lb.round,
+        tactic: i18n.t(`battle.landTactics.${tactic}.label`),
+        defLoss,
+        fortDmg,
+        atkLoss,
+      }),
+      highlight: defLoss >= atkLoss ? next.attackerFaction : next.defenderFaction,
+    });
+
+    if (lb.defenderTroops <= 0) {
+      lb.outcome = 'CAPTURED';
+      next.baseCaptured = true;
+      next.phase = 'RESULT';
+      next.logs.push({
+        phase: 'LAND',
+        text: i18n.t('battle.logs.baseCaptured', {
+          base: getBaseName(base),
+          faction: next.attackerFaction,
+        }),
+        highlight: 'CRITICAL',
+      });
+    } else if (lb.attackerTroops <= 0 || lb.round >= lb.maxRounds) {
+      lb.outcome = 'REPULSED';
+      next.phase = 'RESULT';
+      next.logs.push({
+        phase: 'LAND',
+        text: i18n.t('battle.logs.landRepulsed', {
+          base: getBaseName(base),
+          defFaction: next.defenderFaction,
+          remDef: lb.defenderTroops,
+        }),
+        highlight: next.defenderFaction,
+      });
+    } else {
+      lb.round += 1;
+    }
+
+    return next;
+  }
+
   return next;
+}
+
+export function canEnterLandPhase(state: GameState, battle: BattleState): boolean {
+  if (!battle.baseId || battle.baseCaptured || battle.stance === 'RETREAT') return false;
+  const base = state.bases[battle.baseId];
+  const atkFleet = battle.attackerFleetId ? state.fleets[battle.attackerFleetId] : null;
+  if (!base || !atkFleet) return false;
+  return (
+    base.faction === battle.defenderFaction &&
+    atkFleet.mission === 'INVADE' &&
+    battle.attackerShips.some((s) => !s.sunk) &&
+    !battle.defenderShips.some((s) => !s.sunk)
+  );
 }
 
 /**
@@ -765,7 +1050,9 @@ export function applyBattleResult(state: GameState): GameState {
     }
   };
 
-  syncSnapshots(battle.attackerShips, battle.attackerFleetId);
+  if (battle.attackerFleetId) {
+    syncSnapshots(battle.attackerShips, battle.attackerFleetId);
+  }
   if (battle.defenderFleetId) {
     syncSnapshots(battle.defenderShips, battle.defenderFleetId);
   }
@@ -773,16 +1060,42 @@ export function applyBattleResult(state: GameState): GameState {
   // Apply base damage or capture
   if (battle.baseId && bases[battle.baseId]) {
     const b = { ...bases[battle.baseId] };
+    const lb = battle.landBattle;
     b.garrison = Math.max(0, b.garrison - battle.garrisonDamageDealt);
     if (battle.baseDamageDealt > 120) {
       b.landFighters = Math.max(0, b.landFighters - Math.round(battle.baseDamageDealt / 25));
       b.landBombers = Math.max(0, b.landBombers - Math.round(battle.baseDamageDealt / 30));
     }
-    if (battle.baseCaptured) {
+    if (lb && lb.fortHp <= 0 && b.fortLevel > 1) {
+      b.fortLevel = Math.max(1, b.fortLevel - 1);
+    }
+
+    // Apply overland origin base losses & supply cost
+    if (battle.attackerBaseId && bases[battle.attackerBaseId] && lb) {
+      const origin = { ...bases[battle.attackerBaseId] };
+      const lostTroops = Math.max(0, lb.attackerMaxTroops - lb.attackerTroops);
+      origin.garrison = Math.max(30, origin.garrison - lostTroops);
+      origin.ammo = Math.max(0, origin.ammo - Math.min(origin.ammo, 250));
+      origin.fuel = Math.max(0, origin.fuel - Math.min(origin.fuel, 150));
+
+      if (battle.baseCaptured) {
+        const occupyForce = Math.max(
+          80,
+          Math.min(b.maxGarrison, Math.round(lb.attackerTroops * 0.6))
+        );
+        const transferFromOrigin = Math.min(occupyForce, Math.max(0, origin.garrison - 50));
+        origin.garrison = Math.max(50, origin.garrison - transferFromOrigin);
+        b.faction = battle.attackerFaction;
+        b.garrison = Math.max(80, transferFromOrigin);
+      }
+      bases[origin.id] = origin;
+    } else if (battle.baseCaptured) {
       b.faction = battle.attackerFaction;
-      b.garrison = Math.round(b.maxGarrison * 0.45);
+      b.garrison = lb
+        ? Math.max(120, Math.min(b.maxGarrison, lb.attackerTroops))
+        : Math.round(b.maxGarrison * 0.45);
       // Dock attacker fleet if still alive
-      if (fleets[battle.attackerFleetId]) {
+      if (battle.attackerFleetId && fleets[battle.attackerFleetId]) {
         fleets[battle.attackerFleetId] = {
           ...fleets[battle.attackerFleetId],
           baseId: b.id,
@@ -795,7 +1108,11 @@ export function applyBattleResult(state: GameState): GameState {
           progress: 0,
         };
       }
-    } else if (fleets[battle.attackerFleetId] && battle.stance === 'RETREAT') {
+    } else if (
+      battle.attackerFleetId &&
+      fleets[battle.attackerFleetId] &&
+      battle.stance === 'RETREAT'
+    ) {
       // Return attacker to origin base if retreating
       const fl = fleets[battle.attackerFleetId];
       const home = fl.originBaseId ?? FACTION_META[fl.faction].hqBaseId;

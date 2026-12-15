@@ -1,5 +1,5 @@
 import { BASE_TEMPLATES } from '../data/bases';
-import { dispatchLand } from '../engine/landTransport';
+import { dispatchLand, getOverlandAssaultOptions, LAND_LINES, controlsLine } from '../engine/landTransport';
 import { create } from 'zustand';
 import i18n from '../i18n';
 import {
@@ -18,14 +18,20 @@ import {
   FleetMission,
   GameSpeed,
   GameState,
+  LandTactic,
   TacticalStance,
 } from '../types/game';
-import { advanceBattlePhase, applyBattleResult } from '../engine/battle';
+import {
+  advanceBattlePhase,
+  applyBattleResult,
+  initiateOverlandBattle,
+} from '../engine/battle';
 import {
   createCouncilSession,
   finalizeCouncil,
   negotiateCouncil,
   NegotiationTactic,
+  setCouncilBudgetShare,
 } from '../engine/council';
 import { findSeaRoute } from '../engine/pathfinding';
 import { advanceOneDay, getFleetCargoCapacity } from '../engine/simulation';
@@ -59,20 +65,24 @@ interface GameActions {
   buildShip: (blueprintId: string, customName: string, baseId: string) => void;
   startResearch: (techId: string) => void;
 
-  // Base actions
+  // Base & Army actions
   upgradeBaseFacility: (
     baseId: string,
     facility: 'portLevel' | 'airfieldLevel' | 'fortLevel'
   ) => void;
   recruitBaseAircraft: (baseId: string, type: 'fighters' | 'bombers', count: number) => void;
+  recruitBaseGarrison: (baseId: string, count: number) => void;
+  redeployGarrisonOverland: (fromBaseId: string, toBaseId: string, count: number) => void;
 
   // Council
   openEmergencyCouncil: () => void;
   negotiate: (tactic: NegotiationTactic) => void;
+  setCouncilAllocation: (navyShare: number) => void;
   confirmCouncil: (targetBaseId: string | null) => void;
 
   // Battle
-  stepBattle: (stance?: TacticalStance) => void;
+  stepBattle: (stance?: TacticalStance, landTactic?: LandTactic) => void;
+  launchOverlandAssault: (fromBaseId: string, toBaseId: string) => void;
   finishBattle: () => void;
 
   // Save / Load
@@ -480,6 +490,64 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     });
   },
 
+  recruitBaseGarrison: (baseId, count) => {
+    const state = get();
+    const base = state.bases[baseId];
+    const fState = state.factions[state.playerFaction];
+    if (!base || base.faction !== state.playerFaction || base.garrison >= base.maxGarrison) return;
+    const actualAdd = Math.min(count, base.maxGarrison - base.garrison);
+    const costFunds = Math.round(actualAdd * 3.5);
+    const costSteel = Math.round(actualAdd * 1.5);
+    if (fState.resources.funds < costFunds || fState.resources.steel < costSteel) return;
+
+    set({
+      bases: {
+        ...state.bases,
+        [baseId]: {
+          ...base,
+          garrison: base.garrison + actualAdd,
+        },
+      },
+      factions: {
+        ...state.factions,
+        [state.playerFaction]: {
+          ...fState,
+          resources: {
+            ...fState.resources,
+            funds: fState.resources.funds - costFunds,
+            steel: fState.resources.steel - costSteel,
+          },
+        },
+      },
+    });
+  },
+
+  redeployGarrisonOverland: (fromBaseId, toBaseId, count) => {
+    const state = get();
+    const from = state.bases[fromBaseId];
+    const to = state.bases[toBaseId];
+    if (!from || !to) return;
+    if (from.faction !== state.playerFaction || to.faction !== state.playerFaction) return;
+    const linked = LAND_LINES.some(
+      (line) =>
+        !line.depot &&
+        controlsLine(line, state.bases, state.playerFaction) &&
+        ((line.from === fromBaseId && line.to === toBaseId) ||
+          (line.from === toBaseId && line.to === fromBaseId))
+    );
+    if (!linked) return;
+    const transferable = Math.min(count, Math.max(0, from.garrison - 100), to.maxGarrison - to.garrison);
+    if (transferable <= 0) return;
+
+    set({
+      bases: {
+        ...state.bases,
+        [fromBaseId]: { ...from, garrison: from.garrison - transferable },
+        [toBaseId]: { ...to, garrison: to.garrison + transferable },
+      },
+    });
+  },
+
   openEmergencyCouncil: () => {
     const state = get();
     set({ speed: 0, council: createCouncilSession(state) });
@@ -489,15 +557,30 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     set(negotiateCouncil(get(), tactic));
   },
 
+  setCouncilAllocation: (navyShare) => {
+    set(setCouncilBudgetShare(get(), navyShare));
+  },
+
   confirmCouncil: (targetBaseId) => {
     set(finalizeCouncil(get(), targetBaseId));
   },
 
-  stepBattle: (stance) => {
+  stepBattle: (stance, landTactic) => {
     const state = get();
     if (!state.activeBattle) return;
-    const updated = advanceBattlePhase(state, stance);
+    const updated = advanceBattlePhase(state, stance, landTactic);
     set({ activeBattle: updated });
+  },
+
+  launchOverlandAssault: (fromBaseId, toBaseId) => {
+    const state = get();
+    if (state.screen !== 'PLAYING' || state.winner || state.activeBattle || state.council) return;
+    const opt = getOverlandAssaultOptions(state, fromBaseId).find(
+      (o) => o.fromBaseId === fromBaseId && o.toBaseId === toBaseId && o.canLaunch
+    );
+    if (!opt) return;
+    const battle = initiateOverlandBattle(state, fromBaseId, toBaseId);
+    set({ speed: 0, activeBattle: battle });
   },
 
   finishBattle: () => {

@@ -102,6 +102,33 @@ export function negotiateCouncil(
   };
 }
 
+export function setCouncilBudgetShare(state: GameState, navyShare: number): GameState {
+  if (!state.council) return state;
+  const clamped = Math.max(25, Math.min(75, Math.round(navyShare)));
+  const faction = state.playerFaction;
+  const fState = state.factions[faction];
+  const council = {
+    ...state.council,
+    navyShare: clamped,
+    armyShare: 100 - clamped,
+    negotiationLog: [
+      ...state.council.negotiationLog,
+      i18n.t('council.logs.directAllocate', { navy: clamped, army: 100 - clamped }),
+    ],
+  };
+  return {
+    ...state,
+    council,
+    factions: {
+      ...state.factions,
+      [faction]: {
+        ...fState,
+        navyBudgetShare: clamped,
+      },
+    },
+  };
+}
+
 export function finalizeCouncil(
   state: GameState,
   targetBaseId: string | null
@@ -110,14 +137,17 @@ export function finalizeCouncil(
 
   const faction = state.playerFaction;
   const fState = state.factions[faction];
-  const shareRatio = state.council.navyShare / 100;
+  const navyRatio = state.council.navyShare / 100;
+  const armyRatio = state.council.armyShare / 100;
   const pool = state.council.quarterlyPool;
 
+  // As Supreme High Command, the entire armed forces receives the full quarterly pool,
+  // shaped by the Navy vs Army strategic priority split.
   const granted: Resources = {
-    funds: Math.round(pool.funds * shareRatio),
-    steel: Math.round(pool.steel * shareRatio),
-    oil: Math.round(pool.oil * shareRatio),
-    aluminum: Math.round(pool.aluminum * shareRatio),
+    funds: Math.round(pool.funds * (0.7 + navyRatio * 0.25 + armyRatio * 0.25)),
+    steel: Math.round(pool.steel * (0.55 + navyRatio * 0.65)),
+    oil: Math.round(pool.oil * (0.55 + navyRatio * 0.65)),
+    aluminum: Math.round(pool.aluminum * (0.6 + navyRatio * 0.5)),
   };
 
   const targetBase = targetBaseId ? state.bases[targetBaseId] : null;
@@ -134,9 +164,18 @@ export function finalizeCouncil(
       }
     : fState.currentOperation;
 
-  // Also replenish HQ fuel & ammo slightly from quarterly allocation
+  // Replenish HQ fuel & ammo, and reinforce garrisons across friendly bases proportional to Army share
   const hqId = FACTION_META[faction].hqBaseId;
   const bases = { ...state.bases };
+  const garrisonBonus = Math.round(armyRatio * 140);
+  for (const b of Object.values(bases)) {
+    if (b.faction === faction) {
+      bases[b.id] = {
+        ...b,
+        garrison: Math.min(b.maxGarrison, b.garrison + garrisonBonus),
+      };
+    }
+  }
   if (bases[hqId]) {
     bases[hqId] = {
       ...bases[hqId],

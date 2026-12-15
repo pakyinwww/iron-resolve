@@ -1,7 +1,7 @@
-import { controlsLine, LAND_LINES, linePoints } from '../../engine/landTransport';
+import { controlsLine, isContestedLine, LAND_LINES, linePoints } from '../../engine/landTransport';
 import type { GameState } from '../../types/game';
 
-type RouteState = Pick<GameState, 'bases' | 'playerFaction' | 'landShipments' | 'dayCount' | 'selectedBaseId'>;
+type RouteState = Pick<GameState, 'bases' | 'playerFaction' | 'landShipments' | 'dayCount' | 'selectedBaseId' | 'scenarioId'>;
 
 export function drawLandRoutes(ctx: CanvasRenderingContext2D, state: RouteState, zoom: number) {
   const { bases, playerFaction, selectedBaseId } = state;
@@ -11,15 +11,16 @@ export function drawLandRoutes(ctx: CanvasRenderingContext2D, state: RouteState,
   for (const line of LAND_LINES) {
     const job = state.landShipments.find(item => item.lineId === line.id);
     const owned = controlsLine(line, bases, playerFaction);
+    const contested = isContestedLine(line, bases, state.scenarioId);
     const selected = selectedBaseId === line.from || selectedBaseId === line.to;
     const points = linePoints(line, bases);
-    ctx.globalAlpha = job || selected ? 1 : owned ? 0.86 : 0.42;
+    ctx.globalAlpha = job || selected ? 1 : contested ? 0.92 : owned ? 0.86 : 0.42;
     const route = new Path2D();
     for (const p of points) route.lineTo(p.x, p.y);
-    ctx.strokeStyle = '#482e22';
-    ctx.lineWidth = (job || selected ? 5 : 3.2) * unit;
+    ctx.strokeStyle = contested ? '#5c141c' : '#482e22';
+    ctx.lineWidth = (job || selected ? 5 : contested ? 4 : 3.2) * unit;
     ctx.stroke(route);
-    ctx.strokeStyle = job ? '#83ffd6' : '#ffe3a2';
+    ctx.strokeStyle = job ? '#83ffd6' : contested ? '#ff6b57' : '#ffe3a2';
     ctx.lineWidth = (job || selected ? 2.6 : 1.6) * unit;
     ctx.setLineDash([4 * unit, 3 * unit]);
     ctx.stroke(route);

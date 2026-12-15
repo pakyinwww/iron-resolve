@@ -6,6 +6,7 @@ import {
   Package,
   Radio,
   Ship,
+  Swords,
   Wrench,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -34,6 +35,7 @@ export const LeftSidebar: React.FC = () => {
     icon: React.FC<{ className?: string }>;
     badge?: number;
   }> = [
+    { id: 'ARMY', label: t('hud.nav.ARMY'), icon: Swords },
     { id: 'FLEET', label: t('hud.nav.FLEET'), icon: Anchor },
     { id: 'SHIPYARD', label: t('hud.nav.SHIPYARD'), icon: Wrench },
     { id: 'LOGISTICS', label: t('hud.nav.LOGISTICS'), icon: Package },

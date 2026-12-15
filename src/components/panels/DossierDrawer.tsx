@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { LandTransport } from './LandTransport';
+import { LandTransport, OverlandAssaultPanel } from './LandTransport';
 import {
   Anchor,
   CheckCircle2,
@@ -13,12 +13,20 @@ import {
   Radio,
   Shield,
   Sparkles,
+  Swords,
+  Users,
   Wrench,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SHIP_BLUEPRINTS } from '../../data/ships';
 import { TECH_TREE } from '../../data/tech';
+import {
+  controlsLine,
+  getOverlandAssaultOptions,
+  LAND_LINES,
+  MIN_OVERLAND_GARRISON,
+} from '../../engine/landTransport';
 import { estimateRouteDays, findSeaRoute } from '../../engine/pathfinding';
 import { getFleetSpeed } from '../../engine/simulation';
 import {
@@ -61,6 +69,7 @@ export const DossierDrawer: React.FC = () => {
 
       <div className="flex-1 overflow-y-auto p-4 text-xs">
         {activePanel === 'BASE' && <BasePanel />}
+        {activePanel === 'ARMY' && <ArmyCommandPanel />}
         {activePanel === 'FLEET' && <FleetPanel />}
         {activePanel === 'SHIPYARD' && <ShipyardPanel />}
         {activePanel === 'LOGISTICS' && <LogisticsPanel />}
@@ -81,6 +90,7 @@ const BasePanel: React.FC = () => {
   const selectFleet = useGameStore((s) => s.selectFleet);
   const upgradeBaseFacility = useGameStore((s) => s.upgradeBaseFacility);
   const recruitBaseAircraft = useGameStore((s) => s.recruitBaseAircraft);
+  const recruitBaseGarrison = useGameStore((s) => s.recruitBaseGarrison);
   const createFleet = useGameStore((s) => s.createFleet);
 
   const base = selectedBaseId ? bases[selectedBaseId] : null;
@@ -149,11 +159,22 @@ const BasePanel: React.FC = () => {
           </div>
 
           <div>
-            <div className="flex justify-between text-[11px]">
+            <div className="flex items-center justify-between text-[11px]">
               <span>{t('panels.base.garrisonTroops')}</span>
-              <span>
-                {base.garrison} / {base.maxGarrison}
-              </span>
+              <div className="flex items-center gap-1.5">
+                <span>
+                  {base.garrison} / {base.maxGarrison}
+                </span>
+                {isFriendly && base.garrison < base.maxGarrison && (
+                  <button
+                    onClick={() => recruitBaseGarrison(base.id, 100)}
+                    className="brass-btn rounded px-1.5 py-0.5 font-sans text-[10px]"
+                    title={t('panels.base.recruitArmyTitle')}
+                  >
+                    {t('panels.base.recruitArmyBtn')}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="mt-0.5 h-2 overflow-hidden rounded bg-[#d9ccb2]">
               <div
@@ -173,6 +194,7 @@ const BasePanel: React.FC = () => {
       </div>
 
       {isFriendly && <LandTransport baseId={base.id} />}
+      <OverlandAssaultPanel baseId={base.id} />
       {/* Facilities & Airbase */}
       <div className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-3">
         <div className="mb-2 font-bold text-[#102136]">{t('panels.base.facilitiesTitle')}</div>
@@ -946,6 +968,216 @@ const IntelPanel: React.FC = () => {
                 </span>
               </div>
               <p className="mt-1 text-[10px] text-[#4a3e2e]">{getAdmiralBio(a)}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ==================== ARMY COMMAND PANEL ==================== */
+const ArmyCommandPanel: React.FC = () => {
+  const { t } = useTranslation();
+  const state = useGameStore();
+  const {
+    bases,
+    factions,
+    playerFaction,
+    recruitBaseGarrison,
+    redeployGarrisonOverland,
+    launchOverlandAssault,
+    selectBase,
+  } = state;
+
+  const friendlyBases = Object.values(bases)
+    .filter((b) => b.faction === playerFaction)
+    .sort((a, b) => b.strategicValue - a.strategicValue);
+
+  const totalTroops = friendlyBases.reduce((sum, b) => sum + b.garrison, 0);
+  const totalMaxTroops = friendlyBases.reduce((sum, b) => sum + b.maxGarrison, 0);
+  const armyShare = 100 - (factions[playerFaction]?.navyBudgetShare ?? 50);
+  const dailyRecruit = Math.max(3, Math.round(2 + (armyShare / 100) * 6));
+
+  // Deduplicated active overland assault fronts across all friendly bases
+  const activeFronts = useMemo(() => {
+    const seen = new Set<string>();
+    const list: ReturnType<typeof getOverlandAssaultOptions> = [];
+    for (const b of friendlyBases) {
+      for (const opt of getOverlandAssaultOptions(state, b.id)) {
+        const key = `${opt.fromBaseId}_${opt.toBaseId}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          list.push(opt);
+        }
+      }
+    }
+    return list;
+  }, [friendlyBases, state]);
+
+  // Friendly overland lines for troop redeployment
+  const friendlyRailLines = LAND_LINES.filter(
+    (line) => !line.depot && controlsLine(line, bases, playerFaction)
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* High Command Ground Forces Overview */}
+      <div className="rounded border border-[#8c2d38]/50 bg-[#fdf3f2] p-3">
+        <div className="flex items-center justify-between font-bold text-[#7f1c29]">
+          <span className="flex items-center gap-1.5 text-sm">
+            <Users className="h-4 w-4" />
+            {t('panels.army.overviewTitle')}
+          </span>
+          <span className="font-mono text-xs">
+            {totalTroops.toLocaleString()} / {totalMaxTroops.toLocaleString()}
+          </span>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2 rounded bg-white/80 p-2 font-mono text-[11px] text-[#3a2220]">
+          <div>{t('panels.army.budgetShare', { share: armyShare })}</div>
+          <div>{t('panels.army.dailyReplenish', { val: dailyRecruit })}</div>
+        </div>
+        <p className="mt-2 text-[11px] leading-relaxed text-[#5c3633]">
+          {t('panels.army.guideBody')}
+        </p>
+      </div>
+
+      {/* Active Overland Fronts */}
+      <div className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3">
+        <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
+          <Swords className="h-4 w-4 text-[#b82936]" />
+          {t('panels.army.frontsTitle', { count: activeFronts.length })}
+        </div>
+        {activeFronts.length === 0 ? (
+          <div className="text-[11px] text-[#6b5a42]">{t('panels.army.noFronts')}</div>
+        ) : (
+          <div className="space-y-2">
+            {activeFronts.map((opt) => {
+              const from = bases[opt.fromBaseId];
+              const to = bases[opt.toBaseId];
+              if (!from || !to) return null;
+              return (
+                <div
+                  key={`${opt.fromBaseId}_${opt.toBaseId}`}
+                  className="rounded border border-[#8c2d38]/35 bg-[#fdf6f5] p-2"
+                >
+                  <div className="flex items-center justify-between font-bold text-[#102136]">
+                    <span>
+                      {getBaseName(from)} → {getBaseName(to)}
+                    </span>
+                    <span className="font-mono text-[10px] text-[#7f1c29]">
+                      {t('landAssault.enemyDef', { garrison: to.garrison, fort: to.fortLevel })}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[10px] text-[#5e4d36]">
+                    <span>{t('landAssault.atkForce', { troops: opt.assaultTroops })}</span>
+                    <span>{t('landAssault.supplyCost')}</span>
+                  </div>
+                  <button
+                    disabled={!opt.canLaunch}
+                    onClick={() => launchOverlandAssault(opt.fromBaseId, opt.toBaseId)}
+                    className="crimson-btn mt-1.5 flex w-full items-center justify-center gap-1 rounded py-1.5 text-[11px] font-bold disabled:opacity-50"
+                  >
+                    <Swords className="h-3.5 w-3.5" />
+                    {opt.canLaunch
+                      ? t('landAssault.launchBtn', { target: getBaseName(to) })
+                      : t('landAssault.needGarrison', { min: MIN_OVERLAND_GARRISON })}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Friendly Overland Troop Redeployment */}
+      {friendlyRailLines.length > 0 && (
+        <div className="rounded border border-[#8c6d3f]/50 bg-[#faf3e3] p-3">
+          <div className="mb-2 font-bold text-[#102136]">{t('panels.army.redeployTitle')}</div>
+          <div className="space-y-2">
+            {friendlyRailLines.map((line) => {
+              const a = bases[line.from];
+              const b = bases[line.to];
+              if (!a || !b) return null;
+              return (
+                <div
+                  key={line.id}
+                  className="rounded border border-[#8c6d3f]/30 bg-white p-2 text-[11px]"
+                >
+                  <div className="mb-1.5 flex justify-between font-bold text-[#102136]">
+                    <span>
+                      {getBaseName(a)} ({a.garrison})
+                    </span>
+                    <span>↔</span>
+                    <span>
+                      {getBaseName(b)} ({b.garrison})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      disabled={a.garrison <= 100 || b.garrison >= b.maxGarrison}
+                      onClick={() => redeployGarrisonOverland(a.id, b.id, 100)}
+                      className="navy-btn rounded px-2 py-1 text-[10px] disabled:opacity-45"
+                    >
+                      {t('panels.army.transferTo', { base: getBaseName(b) })}
+                    </button>
+                    <button
+                      disabled={b.garrison <= 100 || a.garrison >= a.maxGarrison}
+                      onClick={() => redeployGarrisonOverland(b.id, a.id, 100)}
+                      className="navy-btn rounded px-2 py-1 text-[10px] disabled:opacity-45"
+                    >
+                      {t('panels.army.transferTo', { base: getBaseName(a) })}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Friendly Base Garrisons Roster */}
+      <div className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3">
+        <div className="mb-2 font-bold text-[#102136]">
+          {t('panels.army.garrisonsTitle', { count: friendlyBases.length })}
+        </div>
+        <div className="space-y-1.5">
+          {friendlyBases.map((b) => (
+            <div
+              key={b.id}
+              className="rounded border border-[#8c6d3f]/30 bg-white px-2.5 py-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  onClick={() => selectBase(b.id)}
+                  className="text-left font-bold text-[#102136] hover:underline"
+                >
+                  {getBaseName(b)}{' '}
+                  <span className="font-mono text-[10px] font-normal text-[#6b532e]">
+                    Fort Lv.{b.fortLevel}
+                  </span>
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px]">
+                    {b.garrison}/{b.maxGarrison}
+                  </span>
+                  {b.garrison < b.maxGarrison && (
+                    <button
+                      onClick={() => recruitBaseGarrison(b.id, 100)}
+                      className="brass-btn rounded px-1.5 py-0.5 text-[10px]"
+                      title={t('panels.base.recruitArmyTitle')}
+                    >
+                      {t('panels.base.recruitArmyBtn')}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded bg-[#e2d6be]">
+                <div
+                  className="h-full bg-[#8c2d38]"
+                  style={{ width: `${Math.min(100, (b.garrison / b.maxGarrison) * 100)}%` }}
+                />
+              </div>
             </div>
           ))}
         </div>

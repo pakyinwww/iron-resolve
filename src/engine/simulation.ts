@@ -135,9 +135,11 @@ export function advanceOneDay(prevState: GameState): GameState {
       base.ammo = Math.min(base.maxAmmo, base.ammo + Math.round(base.dailyOutput.steel * 1.4 + 40));
     }
 
-    // Slow garrison recovery at friendly ports
+    // Garrison recovery at friendly bases scaled by Army budget share
     if (base.garrison < base.maxGarrison) {
-      base.garrison = Math.min(base.maxGarrison, base.garrison + 4);
+      const armyShare = 100 - (factions[base.faction]?.navyBudgetShare ?? 50);
+      const dailyRecruit = Math.max(3, Math.round(2 + (armyShare / 100) * 6));
+      base.garrison = Math.min(base.maxGarrison, base.garrison + dailyRecruit);
     }
   }
 
@@ -571,9 +573,19 @@ export function advanceOneDay(prevState: GameState): GameState {
     } else {
       // Auto-resolve distant AI vs AI battle in the background and log a global news telegram
       let autoState: GameState = { ...nextState, activeBattle: battle };
-      autoState = { ...autoState, activeBattle: advanceBattlePhase(autoState) };
-      autoState = { ...autoState, activeBattle: advanceBattlePhase(autoState, 'ALL_OUT') };
-      autoState = { ...autoState, activeBattle: advanceBattlePhase(autoState) };
+      let guard = 0;
+      while (autoState.activeBattle && autoState.activeBattle.phase !== 'RESULT' && guard < 10) {
+        const phase = autoState.activeBattle.phase;
+        autoState = {
+          ...autoState,
+          activeBattle: advanceBattlePhase(
+            autoState,
+            phase === 'AIR' ? 'ALL_OUT' : undefined,
+            phase === 'LAND' ? 'SHORE_BARRAGE' : undefined
+          ),
+        };
+        guard += 1;
+      }
       const finalB = autoState.activeBattle!;
       nextState = applyBattleResult(autoState);
       nextState = {

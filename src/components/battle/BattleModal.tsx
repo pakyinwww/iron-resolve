@@ -1,19 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crosshair, Flame, Moon, Plane, Shield, Wind } from 'lucide-react';
+import { Crosshair, Flame, Moon, Plane, Shield, Swords, Target, Wind } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { canEnterLandPhase } from '../../engine/battle';
 import { getShipNameByString, getWeatherLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
-import { BattleState, FACTION_META, TacticalStance } from '../../types/game';
+import { BattleState, FACTION_META, LandTactic, TacticalStance } from '../../types/game';
 
 export const BattleModal: React.FC = () => {
   const { t } = useTranslation();
-  const battle = useGameStore((s) => s.activeBattle);
-  const stepBattle = useGameStore((s) => s.stepBattle);
-  const finishBattle = useGameStore((s) => s.finishBattle);
+  const state = useGameStore();
+  const battle = state.activeBattle;
+  const stepBattle = state.stepBattle;
+  const finishBattle = state.finishBattle;
 
   const [selectedStance, setSelectedStance] = useState<TacticalStance>('ALL_OUT');
+  const [selectedLandTactic, setSelectedLandTactic] = useState<LandTactic>('SHORE_BARRAGE');
 
   if (!battle) return null;
+
+  const isOverland = battle.battleType === 'OVERLAND';
+  const willEnterLand = battle.phase === 'SURFACE' && canEnterLandPhase(state, battle);
+  const showLandStep = isOverland || Boolean(battle.landBattle) || willEnterLand;
+  const lb = battle.landBattle;
 
   const stanceOptions: Array<{
     id: TacticalStance;
@@ -47,6 +55,58 @@ export const BattleModal: React.FC = () => {
     },
   ];
 
+  const landTacticOptions: Array<{
+    id: LandTactic;
+    label: string;
+    desc: string;
+    icon: React.FC<{ className?: string }>;
+  }> = [
+    {
+      id: 'SHORE_BARRAGE',
+      label: t('battle.landTactics.SHORE_BARRAGE.label'),
+      desc: t('battle.landTactics.SHORE_BARRAGE.desc'),
+      icon: Flame,
+    },
+    {
+      id: 'AIR_SUPPORT',
+      label: t('battle.landTactics.AIR_SUPPORT.label'),
+      desc: t('battle.landTactics.AIR_SUPPORT.desc'),
+      icon: Plane,
+    },
+    {
+      id: 'ENCIRCLE',
+      label: t('battle.landTactics.ENCIRCLE.label'),
+      desc: t('battle.landTactics.ENCIRCLE.desc'),
+      icon: Target,
+    },
+    {
+      id: 'WITHDRAW',
+      label: t('battle.landTactics.WITHDRAW.label'),
+      desc: t('battle.landTactics.WITHDRAW.desc'),
+      icon: Wind,
+    },
+  ];
+
+  const phaseSteps = isOverland
+    ? ([
+        { id: 'LAND', label: t('battle.phases.LAND') },
+        { id: 'RESULT', label: t('battle.phases.RESULT') },
+      ] as const)
+    : showLandStep
+    ? ([
+        { id: 'RECON', label: t('battle.phases.RECON') },
+        { id: 'AIR', label: t('battle.phases.AIR') },
+        { id: 'SURFACE', label: t('battle.phases.SURFACE') },
+        { id: 'LAND', label: t('battle.phases.LAND') },
+        { id: 'RESULT', label: t('battle.phases.RESULT') },
+      ] as const)
+    : ([
+        { id: 'RECON', label: t('battle.phases.RECON') },
+        { id: 'AIR', label: t('battle.phases.AIR') },
+        { id: 'SURFACE', label: t('battle.phases.SURFACE') },
+        { id: 'RESULT', label: t('battle.phases.RESULT') },
+      ] as const);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs">
       <div className="dossier-panel flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-lg">
@@ -70,14 +130,7 @@ export const BattleModal: React.FC = () => {
 
           {/* Phase Stepper */}
           <div className="flex items-center gap-1.5 font-mono text-[11px]">
-            {(
-              [
-                { id: 'RECON', label: t('battle.phases.RECON') },
-                { id: 'AIR', label: t('battle.phases.AIR') },
-                { id: 'SURFACE', label: t('battle.phases.SURFACE') },
-                { id: 'RESULT', label: t('battle.phases.RESULT') },
-              ] as const
-            ).map((p) => (
+            {phaseSteps.map((p) => (
               <span
                 key={p.id}
                 className={`rounded px-2 py-0.5 font-bold ${
@@ -92,24 +145,84 @@ export const BattleModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Animated Naval Battle Canvas Stage */}
+        {/* Animated Battle Canvas Stage */}
         <div className="relative h-56 w-full shrink-0 border-b-2 border-[#8c6d3f] bg-[#0b1c2e]">
           <BattleStageCanvas battle={battle} />
+          {lb && (battle.phase === 'LAND' || isOverland || battle.phase === 'RESULT') && (
+            <div className="pointer-events-none absolute inset-x-0 top-2 flex items-center justify-between px-4 font-mono text-[11px] text-[#f6ebd4]">
+              <div className="rounded bg-[#102136]/80 px-2.5 py-1 shadow">
+                <span className="font-bold text-[#f0c772]">
+                  {t('battle.landHud.attacker', {
+                    faction: battle.attackerFaction,
+                    cur: lb.attackerTroops,
+                    max: lb.attackerMaxTroops,
+                  })}
+                </span>
+              </div>
+              <div className="rounded bg-[#7f1c29]/85 px-2.5 py-1 font-bold shadow">
+                {t('battle.landHud.round', {
+                  round: lb.round,
+                  max: lb.maxRounds,
+                  mode: t(`battle.landMode.${lb.mode}`),
+                })}
+              </div>
+              <div className="rounded bg-[#102136]/80 px-2.5 py-1 shadow">
+                <span className="font-bold text-[#9bd1ff]">
+                  {t('battle.landHud.defender', {
+                    faction: battle.defenderFaction,
+                    cur: lb.defenderTroops,
+                    fort: lb.fortHp,
+                  })}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Middle: Ship Lists & Combat Log */}
+        {/* Middle: Ship Lists / Ground Forces & Combat Log */}
         <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-4 text-xs lg:grid-cols-12">
-          {/* Attacker Fleet */}
+          {/* Attacker Fleet / Ground Assault Force */}
           <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-3 lg:col-span-4">
             <div className="mb-2 flex items-center justify-between font-bold text-[#102136]">
               <span>{t('battle.attacker', { faction: battle.attackerFaction })}</span>
-              <span className="font-mono text-[10px]">
-                {t('battle.aliveCount', {
-                  alive: battle.attackerShips.filter((s) => !s.sunk).length,
-                  total: battle.attackerShips.length,
-                })}
-              </span>
+              {!isOverland && (
+                <span className="font-mono text-[10px]">
+                  {t('battle.aliveCount', {
+                    alive: battle.attackerShips.filter((s) => !s.sunk).length,
+                    total: battle.attackerShips.length,
+                  })}
+                </span>
+              )}
             </div>
+            {lb && (
+              <div className="mb-2.5 rounded border border-[#8c2d38]/40 bg-[#fdf4f3] p-2">
+                <div className="flex items-center justify-between font-bold text-[#7f1c29]">
+                  <span className="flex items-center gap-1">
+                    <Swords className="h-3.5 w-3.5" />
+                    {t('battle.landCard.assaultForce')}
+                  </span>
+                  <span className="font-mono text-[10px]">
+                    {lb.attackerTroops}/{lb.attackerMaxTroops}
+                  </span>
+                </div>
+                <div className="mt-1 h-2 overflow-hidden rounded bg-[#e2cfc8]">
+                  <div
+                    className="h-full bg-[#b82936] transition-all"
+                    style={{
+                      width: `${Math.round((lb.attackerTroops / Math.max(1, lb.attackerMaxTroops)) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <div className="mt-1.5 flex justify-between font-mono text-[10px] text-[#5e4d36]">
+                  <span>
+                    {lb.mode === 'AMPHIBIOUS'
+                      ? t('battle.landCard.navalSupport', { val: lb.navalSupportPower })
+                      : t('battle.landCard.artilleryReady')}
+                  </span>
+                  <span>{t('battle.landCard.airSupport', { val: lb.airSupportPower })}</span>
+                </div>
+              </div>
+            )}
             <div className="space-y-1.5">
               {battle.attackerShips.map((s) => (
                 <div
@@ -169,14 +282,52 @@ export const BattleModal: React.FC = () => {
           <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-3 lg:col-span-4">
             <div className="mb-2 flex items-center justify-between font-bold text-[#102136]">
               <span>{t('battle.defender', { faction: battle.defenderFaction })}</span>
-              <span className="font-mono text-[10px]">
-                {t('battle.aliveCount', {
-                  alive: battle.defenderShips.filter((s) => !s.sunk).length,
-                  total: battle.defenderShips.length,
-                })}
-              </span>
+              {!isOverland && (
+                <span className="font-mono text-[10px]">
+                  {t('battle.aliveCount', {
+                    alive: battle.defenderShips.filter((s) => !s.sunk).length,
+                    total: battle.defenderShips.length,
+                  })}
+                </span>
+              )}
             </div>
-            {battle.defenderShips.length === 0 ? (
+            {lb && (
+              <div className="mb-2.5 space-y-1.5 rounded border border-[#1f6aa5]/40 bg-[#f2f7fc] p-2">
+                <div>
+                  <div className="flex justify-between font-bold text-[#102136]">
+                    <span>{t('battle.landCard.garrison')}</span>
+                    <span className="font-mono text-[10px]">
+                      {lb.defenderTroops}/{lb.defenderMaxTroops}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 h-2 overflow-hidden rounded bg-[#cfdce8]">
+                    <div
+                      className="h-full bg-[#1f6aa5] transition-all"
+                      style={{
+                        width: `${Math.round((lb.defenderTroops / Math.max(1, lb.defenderMaxTroops)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between font-bold text-[#5e4d36]">
+                    <span>{t('battle.landCard.fortification')}</span>
+                    <span className="font-mono text-[10px]">
+                      {lb.fortHp}/{lb.maxFortHp}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 h-1.5 overflow-hidden rounded bg-[#dcd3c0]">
+                    <div
+                      className="h-full bg-[#8c6d3f] transition-all"
+                      style={{
+                        width: `${Math.round((lb.fortHp / Math.max(1, lb.maxFortHp)) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+            {battle.defenderShips.length === 0 && !lb ? (
               <div className="rounded bg-[#efe4cc] p-3 text-center text-[11px] text-[#5e4d36]">
                 {t('battle.noDefendingFleet')}
                 {battle.garrisonDamageDealt > 0 && (
@@ -251,6 +402,38 @@ export const BattleModal: React.FC = () => {
             </div>
           )}
 
+          {battle.phase === 'LAND' && (
+            <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {landTacticOptions.map((opt) => {
+                const Icon = opt.icon;
+                const active = selectedLandTactic === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    onClick={() => setSelectedLandTactic(opt.id)}
+                    className={`rounded border-2 p-2 text-left transition-all ${
+                      active
+                        ? 'border-[#7f1c29] bg-[#7f1c29] text-[#f6ebd4]'
+                        : 'border-[#8c6d3f]/50 bg-[#fffaf0] text-[#1c1a17] hover:border-[#7f1c29]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Icon className="h-3.5 w-3.5 text-[#f0c772]" />
+                      {opt.label}
+                    </div>
+                    <div
+                      className={`mt-0.5 text-[10px] ${
+                        active ? 'text-[#f3d4d8]' : 'text-[#5e4d36]'
+                      }`}
+                    >
+                      {opt.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-3">
             {battle.phase === 'RECON' && (
               <button
@@ -273,9 +456,24 @@ export const BattleModal: React.FC = () => {
             {battle.phase === 'SURFACE' && (
               <button
                 onClick={() => stepBattle()}
-                className="brass-btn rounded px-6 py-2 text-sm shadow"
+                className={
+                  willEnterLand
+                    ? 'crimson-btn rounded px-6 py-2 text-sm shadow'
+                    : 'brass-btn rounded px-6 py-2 text-sm shadow'
+                }
               >
-                {t('battle.btnToResult')}
+                {willEnterLand ? t('battle.btnToLand') : t('battle.btnToResult')}
+              </button>
+            )}
+            {battle.phase === 'LAND' && lb && (
+              <button
+                onClick={() => stepBattle(undefined, selectedLandTactic)}
+                className="crimson-btn rounded px-6 py-2 text-sm shadow"
+              >
+                {t('battle.btnLandAssault', {
+                  round: lb.round,
+                  tactic: landTacticOptions.find((o) => o.id === selectedLandTactic)?.label ?? '',
+                })}
               </button>
             )}
             {battle.phase === 'RESULT' && (
@@ -312,6 +510,197 @@ const BattleStageCanvas: React.FC<{ battle: BattleState }> = ({ battle }) => {
 
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+
+      // Ground Combat Stage (Amphibious Beachhead or Overland Front)
+      if (
+        battle.landBattle &&
+        (battle.phase === 'LAND' || battle.battleType === 'OVERLAND' || battle.phase === 'RESULT')
+      ) {
+        const lb = battle.landBattle;
+        const isAmphib = lb.mode === 'AMPHIBIOUS';
+        const atkColor = FACTION_META[battle.attackerFaction].color;
+        const defColor = FACTION_META[battle.defenderFaction].color;
+        const fortRatio = lb.fortHp / Math.max(1, lb.maxFortHp);
+
+        // Sky
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.52);
+        if (battle.weather === 'SQUALL') {
+          skyGrad.addColorStop(0, '#2a333c');
+          skyGrad.addColorStop(1, '#556068');
+        } else {
+          skyGrad.addColorStop(0, '#3a4a5e');
+          skyGrad.addColorStop(0.65, '#8c6b52');
+          skyGrad.addColorStop(1, '#c99466');
+        }
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, h * 0.52);
+
+        // Distant ridge silhouette
+        ctx.fillStyle = '#3c382c';
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.52);
+        for (let x = 0; x <= w; x += 45) {
+          const ridge = Math.sin(x * 0.012 + 1.2) * 14 + (x > w * 0.55 ? -16 : 4);
+          ctx.lineTo(x, h * 0.5 + ridge);
+        }
+        ctx.lineTo(w, h * 0.55);
+        ctx.lineTo(0, h * 0.55);
+        ctx.closePath();
+        ctx.fill();
+
+        if (isAmphib) {
+          // Left: Ocean, Right: Beach & Highland
+          const seaGrad = ctx.createLinearGradient(0, h * 0.52, 0, h);
+          seaGrad.addColorStop(0, '#163c5e');
+          seaGrad.addColorStop(1, '#0c233a');
+          ctx.fillStyle = seaGrad;
+          ctx.fillRect(0, h * 0.52, w * 0.56, h * 0.48);
+
+          // Beach shoreline
+          ctx.fillStyle = '#c8ae7d';
+          ctx.beginPath();
+          ctx.moveTo(w * 0.46, h * 0.52);
+          ctx.quadraticCurveTo(w * 0.54, h * 0.72, w * 0.42, h);
+          ctx.lineTo(w, h);
+          ctx.lineTo(w, h * 0.52);
+          ctx.closePath();
+          ctx.fill();
+
+          // Highland grass behind beach
+          ctx.fillStyle = '#53623d';
+          ctx.beginPath();
+          ctx.moveTo(w * 0.62, h * 0.52);
+          ctx.quadraticCurveTo(w * 0.68, h * 0.74, w * 0.58, h);
+          ctx.lineTo(w, h);
+          ctx.lineTo(w, h * 0.52);
+          ctx.closePath();
+          ctx.fill();
+
+          // Offshore support ship silhouette
+          ctx.fillStyle = atkColor;
+          ctx.fillRect(36, h * 0.6, 48, 8);
+          ctx.fillStyle = '#d6cdb8';
+          ctx.fillRect(50, h * 0.54, 18, 6);
+
+          // Animated landing craft heading to beach
+          const craftCount = Math.max(1, Math.min(4, Math.ceil(lb.attackerTroops / 180)));
+          for (let i = 0; i < craftCount; i++) {
+            const prog = ((frame * 0.65 + i * 38) % 140) / 140;
+            const cx = w * 0.14 + prog * (w * 0.34);
+            const cy = h * 0.64 + i * 16;
+            // Wake
+            ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(cx - 18, cy + 3);
+            ctx.lineTo(cx - 4, cy + 3);
+            ctx.stroke();
+            // Craft hull
+            ctx.fillStyle = atkColor;
+            ctx.fillRect(cx - 8, cy - 2, 16, 6);
+            ctx.fillStyle = '#f0e2c6';
+            ctx.fillRect(cx - 4, cy - 5, 8, 3);
+          }
+        } else {
+          // Overland continental battlefield terrain
+          const groundGrad = ctx.createLinearGradient(0, h * 0.52, 0, h);
+          groundGrad.addColorStop(0, '#5a6342');
+          groundGrad.addColorStop(1, '#3b402c');
+          ctx.fillStyle = groundGrad;
+          ctx.fillRect(0, h * 0.52, w, h * 0.48);
+
+          // Trenches / frontline craters
+          ctx.strokeStyle = '#2a241b';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(w * 0.56, h * 0.55);
+          ctx.quadraticCurveTo(w * 0.52, h * 0.76, w * 0.58, h * 0.96);
+          ctx.stroke();
+
+          // Advancing attacker armored/infantry columns on left
+          const unitCount = Math.max(1, Math.min(5, Math.ceil(lb.attackerTroops / 140)));
+          for (let i = 0; i < unitCount; i++) {
+            const advance = Math.sin(frame * 0.03 + i) * 10;
+            const ux = w * 0.16 + (i % 3) * 58 + advance;
+            const uy = h * 0.64 + Math.floor(i / 3) * 32 + (i % 2) * 12;
+            ctx.fillStyle = atkColor;
+            ctx.fillRect(ux - 11, uy - 4, 22, 9);
+            ctx.fillStyle = '#d6cdb8';
+            ctx.fillRect(ux - 4, uy - 9, 10, 5);
+            ctx.fillRect(ux + 5, uy - 7, 10, 2);
+          }
+        }
+
+        // Defender Fortifications / Bunkers on the right
+        const bunkerCount = Math.max(1, Math.min(3, Math.ceil(lb.maxFortHp / 170)));
+        for (let i = 0; i < bunkerCount; i++) {
+          const bx = w * 0.72 + (i % 2) * 54;
+          const by = h * 0.62 + i * 24;
+          ctx.fillStyle = fortRatio > 0.25 ? '#6e6a61' : '#3d3932';
+          ctx.beginPath();
+          ctx.moveTo(bx - 18, by + 8);
+          ctx.lineTo(bx - 12, by - 6);
+          ctx.lineTo(bx + 12, by - 6);
+          ctx.lineTo(bx + 18, by + 8);
+          ctx.closePath();
+          ctx.fill();
+          // Firing slit
+          ctx.fillStyle = lb.defenderTroops > 0 && frame % 16 < 5 ? '#ffae42' : '#1a1a1a';
+          ctx.fillRect(bx - 8, by - 2, 10, 3);
+          // Defender flag / marker
+          ctx.fillStyle = defColor;
+          ctx.fillRect(bx + 10, by - 16, 10, 6);
+          ctx.fillStyle = '#ddd';
+          ctx.fillRect(bx + 9, by - 16, 1.5, 12);
+
+          // Smoke if fort damaged
+          if (fortRatio < 0.7) {
+            const puffY = by - 10 - ((frame + i * 17) % 24);
+            ctx.fillStyle = 'rgba(40,40,40,0.45)';
+            ctx.beginPath();
+            ctx.arc(bx, puffY, 6 + ((frame + i * 5) % 6), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Active combat effects during LAND phase
+        if (battle.phase === 'LAND') {
+          // Artillery / Naval gunfire arcs
+          const t = (frame % 42) / 42;
+          const sx = w * 0.12 + (w * 0.64) * t;
+          const sy = h * 0.64 - Math.sin(t * Math.PI) * 90;
+          ctx.fillStyle = '#ffcf56';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Impact explosion near bunkers
+          if (t > 0.86) {
+            ctx.fillStyle = 'rgba(255, 130, 50, 0.78)';
+            ctx.beginPath();
+            ctx.arc(w * 0.75, h * 0.68, (t - 0.86) * 140, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Close air support aircraft
+          if (lb.airSupportPower > 0 || lb.lastTactic === 'AIR_SUPPORT') {
+            for (let i = 0; i < 3; i++) {
+              const px = ((frame * 3.4 + i * 180) % (w - 60)) + 30;
+              const py = 36 + i * 14 + Math.sin(frame * 0.08 + i) * 4;
+              ctx.fillStyle = '#f5e6c8';
+              ctx.beginPath();
+              ctx.moveTo(px + 7, py);
+              ctx.lineTo(px - 6, py - 3);
+              ctx.lineTo(px - 6, py + 3);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+        }
+
+        rafId = requestAnimationFrame(render);
+        return;
+      }
 
       // Sky & Ocean backdrop (day vs night battle)
       const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.48);

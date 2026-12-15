@@ -1,6 +1,12 @@
-import { TrainFront } from 'lucide-react';
+import { Swords, TrainFront } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { controlsLine, LAND_LINES, quoteShipment } from '../../engine/landTransport';
+import {
+  controlsLine,
+  getOverlandAssaultOptions,
+  LAND_LINES,
+  MIN_OVERLAND_GARRISON,
+  quoteShipment,
+} from '../../engine/landTransport';
 import { getBaseName } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 
@@ -46,6 +52,60 @@ export function LandTransport({ baseId }: { baseId?: string }) {
           </div>
         );
       })}
+    </section>
+  );
+}
+
+export function OverlandAssaultPanel({ baseId }: { baseId: string }) {
+  const { t } = useTranslation();
+  const state = useGameStore();
+  const { bases, launchOverlandAssault } = state;
+  const options = getOverlandAssaultOptions(state, baseId);
+  if (!options.length) return null;
+
+  return (
+    <section className="rounded border border-[#8c2d38]/60 bg-[#fdf3f2] p-3 text-[11px] text-[#3a2220]">
+      <h4 className="flex items-center gap-2 text-sm font-bold text-[#7f1c29]">
+        <Swords size={16} />
+        {t('landAssault.title')}
+      </h4>
+      <p className="my-1.5 leading-relaxed text-[#5c3633]">{t('landAssault.help')}</p>
+      <div className="space-y-2">
+        {options.map((opt) => {
+          const from = bases[opt.fromBaseId];
+          const to = bases[opt.toBaseId];
+          if (!from || !to) return null;
+          return (
+            <div
+              key={`${opt.fromBaseId}_${opt.toBaseId}`}
+              className="rounded border border-[#8c2d38]/30 bg-white/80 p-2"
+            >
+              <div className="flex items-center justify-between font-bold text-[#102136]">
+                <span>
+                  {getBaseName(from)} → {getBaseName(to)}
+                </span>
+                <span className="font-mono text-[10px] text-[#7f1c29]">
+                  {t('landAssault.enemyDef', { garrison: to.garrison, fort: to.fortLevel })}
+                </span>
+              </div>
+              <div className="mt-1 flex items-center justify-between text-[10px] text-[#5e4d36]">
+                <span>{t('landAssault.atkForce', { troops: opt.assaultTroops })}</span>
+                <span>{t('landAssault.supplyCost')}</span>
+              </div>
+              <button
+                disabled={!opt.canLaunch}
+                onClick={() => launchOverlandAssault(opt.fromBaseId, opt.toBaseId)}
+                className="crimson-btn mt-2 flex w-full items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-bold disabled:opacity-50"
+              >
+                <Swords size={13} />
+                {opt.canLaunch
+                  ? t('landAssault.launchBtn', { target: getBaseName(to) })
+                  : t('landAssault.needGarrison', { min: MIN_OVERLAND_GARRISON })}
+              </button>
+            </div>
+          );
+        })}
+      </div>
     </section>
   );
 }

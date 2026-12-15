@@ -1,5 +1,5 @@
 import { project } from '../data/landmasses';
-import type { Base, Faction, GameState, LandShipment } from '../types/game';
+import { isHostile, type Base, type Faction, type GameState, type LandShipment } from '../types/game';
 
 export interface LandLine {
   id: string;
@@ -20,6 +20,14 @@ export const LAND_LINES: LandLine[] = [
     via: [[10,53.55],[9.7,52.4],[11,49.5],[11.6,48.1],[11.4,47.3],[11,45.4],[11.35,44.5],[12.5,44],[13.3,43],[14.1,42.3],[15.5,41.5],[16.5,41]] },
   { id: 'continental', from: 'san_francisco', to: 'new_york', days: 8,
     via: [[-122.1,37.45],[-121.5,38.6],[-119.8,39.5],[-112,41.2],[-104.8,41.1],[-96,41.3],[-87.7,41.8],[-84,41.3],[-81.7,41.4],[-79,40.45],[-75,40.2]] },
+  { id: 'north_africa', from: 'tripoli', to: 'alexandria', days: 5,
+    via: [[15.1,32.3],[19.5,30.8],[20.1,32.1],[23.9,32.0],[27.2,31.3]] },
+  { id: 'eastern_front', from: 'kiel', to: 'leningrad', days: 6,
+    via: [[13.4,52.5],[18.6,54.0],[21.0,54.7],[24.1,56.9],[27.5,58.6]] },
+  { id: 'arctic', from: 'narvik', to: 'murmansk', days: 4,
+    via: [[21.0,68.8],[25.5,68.9],[29.5,69.0]] },
+  { id: 'manchuria', from: 'dalian', to: 'vladivostok', days: 5,
+    via: [[123.4,41.8],[126.5,43.8],[129.5,43.0]] },
   { id: 'egypt', depot: 'RN', from: 'cairo', to: 'alexandria', days: 2,
     via: [[31.24,30.04],[31,30.8],[30.45,31]] },
   { id: 'australia', depot: 'RN', from: 'melbourne', to: 'sydney', days: 3,
@@ -39,6 +47,58 @@ export function linePoints(line: LandLine, bases: Record<string, Base>) {
 
 export function controlsLine(line: LandLine, bases: Record<string, Base>, owner: Faction) {
   return (line.depot ?? bases[line.from].faction) === owner && bases[line.to].faction === owner;
+}
+
+export function isContestedLine(line: LandLine, bases: Record<string, Base>, scenarioId: string): boolean {
+  if (line.depot) return false;
+  const from = bases[line.from];
+  const to = bases[line.to];
+  if (!from || !to) return false;
+  return isHostile(from.faction, to.faction, scenarioId);
+}
+
+export interface OverlandAssaultOption {
+  lineId: string;
+  fromBaseId: string;
+  toBaseId: string;
+  assaultTroops: number;
+  canLaunch: boolean;
+}
+
+export const MIN_OVERLAND_GARRISON = 150;
+
+export function getOverlandAssaultOptions(
+  state: Pick<GameState, 'bases' | 'playerFaction' | 'scenarioId'>,
+  baseId: string
+): OverlandAssaultOption[] {
+  const options: OverlandAssaultOption[] = [];
+  for (const line of LAND_LINES) {
+    if (line.depot) continue;
+    if (line.from !== baseId && line.to !== baseId) continue;
+    const otherId = line.from === baseId ? line.to : line.from;
+    const current = state.bases[baseId];
+    const other = state.bases[otherId];
+    if (!current || !other) continue;
+
+    if (current.faction === state.playerFaction && isHostile(current.faction, other.faction, state.scenarioId)) {
+      options.push({
+        lineId: line.id,
+        fromBaseId: current.id,
+        toBaseId: other.id,
+        assaultTroops: Math.round(current.garrison * 0.7),
+        canLaunch: current.garrison >= MIN_OVERLAND_GARRISON,
+      });
+    } else if (other.faction === state.playerFaction && isHostile(other.faction, current.faction, state.scenarioId)) {
+      options.push({
+        lineId: line.id,
+        fromBaseId: other.id,
+        toBaseId: current.id,
+        assaultTroops: Math.round(other.garrison * 0.7),
+        canLaunch: other.garrison >= MIN_OVERLAND_GARRISON,
+      });
+    }
+  }
+  return options;
 }
 
 export function quoteShipment(state: GameState, line: LandLine, reverse: boolean) {
