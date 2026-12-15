@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <radialGradient id="oceanBg" cx="50%" cy="28%" r="75%">
+      <stop offset="0%" stop-color="#1e3c5e" />
+      <stop offset="65%" stop-color="#102136" />
+      <stop offset="100%" stop-color="#081320" />
+    </radialGradient>
+    <linearGradient id="brassGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f5e3b3" />
+      <stop offset="45%" stop-color="#d4b26a" />
+      <stop offset="100%" stop-color="#9a7530" />
+    </linearGradient>
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ebd498" />
+      <stop offset="50%" stop-color="#c5a059" />
+      <stop offset="100%" stop-color="#7c5e27" />
+    </linearGradient>
+    <clipPath id="badgeClip">
+      <rect x="3" y="3" width="58" height="58" rx="13" />
+    </clipPath>
+  </defs>
+
+  <!-- Deep Ocean Badge Background -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#oceanBg)" stroke="url(#rimGrad)" stroke-width="2.5" />
+
+  <!-- Subtle Inner Bezel & Ocean Waves -->
+  <g clip-path="url(#badgeClip)">
+    <!-- Subtle Four-Ocean Compass Rose -->
+    <polygon
+      points="32,7 35.5,28.5 57,32 35.5,35.5 32,57 28.5,35.5 7,32 28.5,28.5"
+      fill="#2b527a"
+      opacity="0.45"
+    />
+    <polygon
+      points="15,15 30,29 49,15 35,30 49,49 34,35 15,49 29,34"
+      fill="#1f3f60"
+      opacity="0.45"
+    />
+
+    <!-- Stylized Ocean Wave Band -->
+    <path
+      d="M 2 50 Q 12 45, 22 50 T 42 50 T 62 50 L 62 62 L 2 62 Z"
+      fill="#274e78"
+      opacity="0.45"
+    />
+    <path
+      d="M 2 54 Q 14 49, 26 54 T 50 54 T 62 54 L 62 62 L 2 62 Z"
+      fill="#0b1929"
+      opacity="0.55"
+    />
+  </g>
+
+  <rect
+    x="6"
+    y="6"
+    width="52"
+    height="52"
+    rx="10.5"
+    fill="none"
+    stroke="#c5a059"
+    stroke-opacity="0.32"
+    stroke-width="1"
+  />
+
+  <!-- Naval Anchor Drop Shadow -->
+  <g transform="translate(0, 1.5)" opacity="0.55">
+    <circle cx="32" cy="15.5" r="3.8" fill="none" stroke="#050c14" stroke-width="2.8" />
+    <rect x="21.5" y="23.2" width="21" height="3.6" rx="1.8" fill="#050c14" />
+    <rect x="29.8" y="19.5" width="4.4" height="29.5" rx="1.5" fill="#050c14" />
+    <path
+      d="M 16.5 36.5 C 16.5 46.5, 24 50.5, 32 50.5 C 40 50.5, 47.5 46.5, 47.5 36.5"
+      fill="none"
+      stroke="#050c14"
+      stroke-width="4.2"
+      stroke-linecap="round"
+    />
+    <polygon points="12.2,38.8 16.5,31.2 21.2,37.8" fill="#050c14" />
+    <polygon points="51.8,38.8 47.5,31.2 42.8,37.8" fill="#050c14" />
+    <polygon points="29.2,49.5 32,53.8 34.8,49.5" fill="#050c14" />
+  </g>
+
+  <!-- Brass Naval Anchor -->
+  <g>
+    <!-- Top Ring -->
+    <circle cx="32" cy="15.5" r="3.8" fill="none" stroke="url(#brassGrad)" stroke-width="2.8" />
+    <!-- Stock (Crossbar) -->
+    <rect x="21.5" y="23.2" width="21" height="3.6" rx="1.8" fill="url(#brassGrad)" />
+    <!-- Shank -->
+    <rect x="29.8" y="19.5" width="4.4" height="29.5" rx="1.5" fill="url(#brassGrad)" />
+    <!-- Arms -->
+    <path
+      d="M 16.5 36.5 C 16.5 46.5, 24 50.5, 32 50.5 C 40 50.5, 47.5 46.5, 47.5 36.5"
+      fill="none"
+      stroke="url(#brassGrad)"
+      stroke-width="4.2"
+      stroke-linecap="round"
+    />
+    <!-- Left & Right Flukes -->
+    <polygon points="12.2,38.8 16.5,31.2 21.2,37.8" fill="url(#brassGrad)" />
+    <polygon points="51.8,38.8 47.5,31.2 42.8,37.8" fill="url(#brassGrad)" />
+    <!-- Crown Tip -->
+    <polygon points="29.2,49.5 32,53.8 34.8,49.5" fill="url(#brassGrad)" />
+    <!-- Center Rivet Detail -->
+    <circle cx="32" cy="25" r="1.2" fill="#102136" />
+  </g>
+</svg>
