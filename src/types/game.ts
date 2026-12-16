@@ -80,6 +80,60 @@ export type ShipClass = 'BB' | 'CV' | 'CVL' | 'CA' | 'CL' | 'DD' | 'SS' | 'AO';
 
 export type ShipStatus = 'ACTIVE' | 'REPAIRING' | 'BUILDING' | 'SUNK';
 
+export type RegimentType = 'INFANTRY' | 'ARMOR' | 'ARTILLERY' | 'TRUCK';
+
+export type RegimentStatus = 'ACTIVE' | 'BUILDING' | 'DESTROYED';
+
+export type DivisionMission = 'IDLE' | 'MARCH' | 'ATTACK' | 'SUPPLY';
+
+export interface Regiment {
+  id: string;
+  type: RegimentType;
+  name: string;
+  faction: Faction;
+  hp: number;
+  maxHp: number;
+  org: number;
+  maxOrg: number;
+  softAttack: number;
+  hardAttack: number;
+  armor: number;
+  siege: number;
+  speed: number;
+  cargoCapacity: number;
+  dailyFuel: number;
+  dailyAmmo: number;
+  status: RegimentStatus;
+  divisionId: string | null;
+  baseId: string | null;
+  daysRemaining: number;
+}
+
+export interface ArmyDivision {
+  id: string;
+  name: string;
+  faction: Faction;
+  regimentIds: string[]; // up to 5 regiments
+  mission: DivisionMission;
+  baseId: string | null; // current base if stationary, null if marching
+  originBaseId: string | null;
+  targetBaseId: string | null;
+  activeLineId: string | null;
+  legDaysTotal: number;
+  legDaysRemaining: number;
+  route: string[]; // queued destination base IDs
+  fuel: number;
+  maxFuel: number;
+  ammo: number;
+  maxAmmo: number;
+  food?: number;
+  maxFood?: number;
+  embarkedFleetId?: string | null; // non-null if currently aboard an amphibious fleet
+  cargo?: Partial<Record<CargoResourceKey, number>>;
+  standingOrder?: StandingOrder | null;
+  standingOrderLeg?: 'OUTBOUND' | 'RETURN' | null;
+}
+
 export type FleetMission =
   | 'IDLE'
   | 'MOVE'
@@ -102,6 +156,47 @@ export interface Resources {
   oil: number;
   aluminum: number;
 }
+
+export interface LocalStockpile {
+  steel: number;
+  oil: number;
+  aluminum: number;
+}
+
+export type CargoResourceKey = 'steel' | 'oil' | 'aluminum' | 'fuel' | 'ammo' | 'food';
+
+export interface StandingOrder {
+  enabled: boolean;
+  mode: 'EXPORT_EXCESS' | 'SUPPLY_DEFICIT';
+  originBaseId: string;
+  destinationBaseId: string;
+  triggerResource: CargoResourceKey | 'ANY';
+  triggerThreshold: number;
+  reserveAtOrigin: number;
+  cargoFilter: CargoResourceKey[];
+  returnCargoFilter?: CargoResourceKey[];
+  pauseOnDanger: boolean;
+}
+
+export type BaseType = 'PORT' | 'INLAND_CITY' | 'STRONGPOINT';
+
+export type LandTerrain = 'PLAINS' | 'DESERT' | 'PLATEAU' | 'MOUNTAIN' | 'TUNDRA' | 'JUNGLE';
+
+export type RailLevel = 0 | 1 | 2;
+
+export interface LandLineState {
+  id: string;
+  railLevel: RailLevel;
+  upgradingDaysLeft?: number;
+}
+
+export type BaseFacilityKey =
+  | 'portLevel'
+  | 'airfieldLevel'
+  | 'fortLevel'
+  | 'industryLevel'
+  | 'depotLevel'
+  | 'factoryLevel';
 
 export interface AirWing {
   fighters: number;
@@ -183,17 +278,24 @@ export interface Base {
   y: number; // map coordinates 0..900
   faction: Faction;
   isHQ?: boolean;
-  portLevel: number; // 1..5
+  baseType?: BaseType; // defaults to 'PORT'
+  portLevel: number; // 0..5 (0 for inland cities / strongpoints)
   airfieldLevel: number; // 0..5
   fortLevel: number; // 1..5
+  industryLevel?: number; // 1..5 resource production scaling
+  depotLevel?: number; // 1..5 warehouse capacity scaling
+  factoryLevel?: number; // 0..5 army regiment & ordnance manufacturing
   fuel: number;
   maxFuel: number;
   ammo: number;
   maxAmmo: number;
+  food?: number;
+  maxFood?: number;
+  dailyFood?: number;
+  stockpile?: LocalStockpile; // locally stored steel/oil/aluminum
+  maxStockpile?: LocalStockpile;
   landFighters: number;
   landBombers: number;
-  garrison: number; // 0..1000 defense troops
-  maxGarrison: number;
   dailyOutput: Resources; // strategic resource generation
   neighbors: string[]; // sea lane connected base IDs
   strategicValue: number; // VP value
@@ -217,6 +319,10 @@ export interface Fleet {
   route: string[]; // queued base IDs
   cargoFuel: number;
   cargoAmmo: number;
+  cargo?: Partial<Record<CargoResourceKey, number>>;
+  embarkedDivisionIds?: string[]; // ArmyDivision IDs currently aboard LST ships in this fleet
+  standingOrder?: StandingOrder | null;
+  standingOrderLeg?: 'OUTBOUND' | 'RETURN' | null;
   autoSupplyLoop?: {
     fromBaseId: string;
     toBaseId: string;
@@ -380,6 +486,7 @@ export interface LandShipment {
 
 export interface GameState {
   landShipments: LandShipment[];
+  landLineStates: Record<string, LandLineState>;
   screen: 'TITLE' | 'PLAYING';
   scenarioId: string;
   playerFaction: Faction;
@@ -391,6 +498,8 @@ export interface GameState {
   bases: Record<string, Base>;
   ships: Record<string, Ship>;
   fleets: Record<string, Fleet>;
+  regiments: Record<string, Regiment>;
+  divisions: Record<string, ArmyDivision>;
   admirals: Record<string, Admiral>;
   telegrams: TelegramMessage[];
   council: CouncilState | null;

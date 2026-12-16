@@ -1,5 +1,13 @@
 import { BASE_TEMPLATES } from '../data/bases';
-import { dispatchLand, getOverlandAssaultOptions, LAND_LINES, controlsLine } from '../engine/landTransport';
+import {
+  controlsLine,
+  createInitialLandLineStates,
+  dispatchLand,
+  findLandRoute,
+  getLineRailLevel,
+  getRailUpgradeCost,
+  LAND_LINES,
+} from '../engine/landTransport';
 import { create } from 'zustand';
 import i18n from '../i18n';
 import {
@@ -11,20 +19,39 @@ import {
 import { WORLD_MAP_H, WORLD_MAP_W } from '../data/landmasses';
 import { createInitialGameState, formatGameDate } from '../data/scenarios';
 import { createShipFromBlueprint, getBlueprint } from '../data/ships';
+import { createRegiment, REGIMENT_SPECS } from '../data/regiments';
 import { TECH_TREE } from '../data/tech';
 import {
+  ArmyDivision,
+  BaseFacilityKey,
   Faction,
+  isHostile,
   isNeutral,
   FleetMission,
   GameSpeed,
   GameState,
   LandTactic,
+  RegimentType,
+  StandingOrder,
   TacticalStance,
 } from '../types/game';
 import {
+  findConnectingLine,
+  getDivisionLegDays,
+  getDivisionStats,
+  MAX_REGIMENTS_PER_DIVISION,
+} from '../engine/army';
+import {
+  getBaseMaxFood,
+  getBaseMaxStockpile,
+  getFacilityUpgradeCost,
+  getRequiredPortLevel,
+  hydrateBaseEconomy,
+  syncFactionResourceTotals,
+} from '../engine/economy';
+import {
   advanceBattlePhase,
   applyBattleResult,
-  initiateOverlandBattle,
 } from '../engine/battle';
 import {
   createCouncilSession,
@@ -34,12 +61,13 @@ import {
   setCouncilBudgetShare,
 } from '../engine/council';
 import { findSeaRoute } from '../engine/pathfinding';
-import { advanceOneDay, getFleetCargoCapacity } from '../engine/simulation';
+import { advanceOneDay, getFleetCargoCapacity, getFleetLstCapacity } from '../engine/simulation';
 
 const SAVE_KEY = 'iron_ocean_save_v1';
 
 interface GameActions {
   sendLand: (lineId: string, reverse: boolean) => void;
+  upgradeLandLineRail: (lineId: string) => void;
   startScenario: (scenarioId: string, faction: Faction) => void;
   returnToTitle: () => void;
   setSpeed: (speed: GameSpeed) => void;
@@ -56,6 +84,9 @@ interface GameActions {
     autoLoop?: boolean
   ) => void;
   dispatchFleetToSea: (fleetId: string, x: number, y: number) => void;
+  setFleetStandingOrder: (fleetId: string, order: StandingOrder | null) => void;
+  embarkDivision: (fleetId: string, divisionId: string) => void;
+  disembarkDivision: (fleetId: string, divisionId: string) => void;
   assignAdmiral: (fleetId: string, admiralId: string | null) => void;
   createFleet: (name: string, baseId: string) => void;
   transferShipToFleet: (shipId: string, targetFleetId: string | null) => void;
@@ -68,11 +99,14 @@ interface GameActions {
   // Base & Army actions
   upgradeBaseFacility: (
     baseId: string,
-    facility: 'portLevel' | 'airfieldLevel' | 'fortLevel'
+    facility: BaseFacilityKey
   ) => void;
   recruitBaseAircraft: (baseId: string, type: 'fighters' | 'bombers', count: number) => void;
-  recruitBaseGarrison: (baseId: string, count: number) => void;
-  redeployGarrisonOverland: (fromBaseId: string, toBaseId: string, count: number) => void;
+  buildRegiment: (type: RegimentType, baseId: string) => void;
+  createDivision: (name: string, baseId: string, regimentIds?: string[]) => void;
+  assignRegimentToDivision: (regimentId: string, divisionId: string | null) => void;
+  dispatchDivision: (divisionId: string, targetBaseId: string) => void;
+  setDivisionStandingOrder: (divisionId: string, order: StandingOrder | null) => void;
 
   // Council
   openEmergencyCouncil: () => void;
@@ -82,7 +116,6 @@ interface GameActions {
 
   // Battle
   stepBattle: (stance?: TacticalStance, landTactic?: LandTactic) => void;
-  launchOverlandAssault: (fromBaseId: string, toBaseId: string) => void;
   finishBattle: () => void;
 
   // Save / Load
@@ -97,6 +130,66 @@ defaultState.screen = 'TITLE';
 export const useGameStore = create<GameState & GameActions>((set, get) => ({
   ...defaultState,
   sendLand: (id, reverse) => set(state => dispatchLand(state, id, reverse)),
+
+  upgradeLandLineRail: (lineId) => {
+    const state = get();
+    const line = LAND_LINES.find((l) => l.id === lineId);
+    if (!line || line.depot || !controlsLine(line, state.bases, state.playerFaction)) return;
+
+    const currentStates = state.landLineStates ?? createInitialLandLineStates();
+    const lineState = currentStates[lineId] ?? { id: lineId, railLevel: line.initialRailLevel };
+    if (lineState.upgradingDaysLeft && lineState.upgradingDaysLeft > 0) return;
+
+    const cost = getRailUpgradeCost(line, getLineRailLevel(currentStates, lineId));
+    if (!cost) return;
+
+    const fState = state.factions[state.playerFaction];
+    if (fState.resources.funds < cost.funds) return;
+
+    const fromBase = state.bases[line.from];
+    const toBase = state.bases[line.to];
+    if (!fromBase?.stockpile || !toBase?.stockpile) return;
+
+    const availableSteel = fromBase.stockpile.steel + toBase.stockpile.steel;
+    if (availableSteel < cost.steel) return;
+
+    const takeFromOrigin = Math.min(fromBase.stockpile.steel, cost.steel);
+    const takeFromDest = cost.steel - takeFromOrigin;
+
+    const nextBases = {
+      ...state.bases,
+      [fromBase.id]: {
+        ...fromBase,
+        stockpile: { ...fromBase.stockpile, steel: fromBase.stockpile.steel - takeFromOrigin },
+      },
+      [toBase.id]: {
+        ...toBase,
+        stockpile: { ...toBase.stockpile, steel: toBase.stockpile.steel - takeFromDest },
+      },
+    };
+    const nextFactions = {
+      ...state.factions,
+      [state.playerFaction]: {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - cost.funds,
+        },
+      },
+    };
+
+    set({
+      bases: nextBases,
+      factions: syncFactionResourceTotals(nextFactions, nextBases),
+      landLineStates: {
+        ...currentStates,
+        [lineId]: {
+          ...lineState,
+          upgradingDaysLeft: cost.buildDays,
+        },
+      },
+    });
+  },
 
   startScenario: (scenarioId, faction) => {
     const next = createInitialGameState(scenarioId, faction);
@@ -240,6 +333,104 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     });
   },
 
+  setFleetStandingOrder: (fleetId, order) => {
+    const state = get();
+    const fleet = state.fleets[fleetId];
+    if (!fleet || fleet.faction !== state.playerFaction) return;
+    set({
+      fleets: {
+        ...state.fleets,
+        [fleetId]: {
+          ...fleet,
+          standingOrder: order,
+          standingOrderLeg: order?.enabled ? fleet.standingOrderLeg ?? null : null,
+          autoSupplyLoop: order?.enabled ? null : fleet.autoSupplyLoop,
+        },
+      },
+    });
+  },
+
+  embarkDivision: (fleetId, divisionId) => {
+    const state = get();
+    const fleet = state.fleets[fleetId];
+    const div = state.divisions?.[divisionId];
+    if (!fleet || !div) return;
+    if (fleet.faction !== state.playerFaction || div.faction !== state.playerFaction) return;
+    if (!fleet.baseId || div.baseId !== fleet.baseId || div.embarkedFleetId) return;
+    const lstCap = getFleetLstCapacity(fleet, state.ships);
+    const currentEmbarked = fleet.embarkedDivisionIds ?? [];
+    if (currentEmbarked.length >= lstCap || currentEmbarked.includes(divisionId)) return;
+
+    const nextRegiments = { ...(state.regiments ?? {}) };
+    for (const rid of div.regimentIds) {
+      if (nextRegiments[rid]) {
+        nextRegiments[rid] = { ...nextRegiments[rid], baseId: null };
+      }
+    }
+
+    set({
+      fleets: {
+        ...state.fleets,
+        [fleetId]: {
+          ...fleet,
+          embarkedDivisionIds: [...currentEmbarked, divisionId],
+        },
+      },
+      divisions: {
+        ...state.divisions,
+        [divisionId]: {
+          ...div,
+          baseId: null,
+          embarkedFleetId: fleetId,
+          mission: 'IDLE',
+          route: [],
+          activeLineId: null,
+          standingOrderLeg: null,
+        },
+      },
+      regiments: nextRegiments,
+    });
+  },
+
+  disembarkDivision: (fleetId, divisionId) => {
+    const state = get();
+    const fleet = state.fleets[fleetId];
+    const div = state.divisions?.[divisionId];
+    if (!fleet || !div || !fleet.baseId) return;
+    const base = state.bases[fleet.baseId];
+    if (!base || base.faction !== state.playerFaction) return;
+    const currentEmbarked = fleet.embarkedDivisionIds ?? [];
+    if (!currentEmbarked.includes(divisionId)) return;
+
+    const nextRegiments = { ...(state.regiments ?? {}) };
+    for (const rid of div.regimentIds) {
+      if (nextRegiments[rid]) {
+        nextRegiments[rid] = { ...nextRegiments[rid], baseId: base.id };
+      }
+    }
+
+    set({
+      fleets: {
+        ...state.fleets,
+        [fleetId]: {
+          ...fleet,
+          embarkedDivisionIds: currentEmbarked.filter((id) => id !== divisionId),
+        },
+      },
+      divisions: {
+        ...state.divisions,
+        [divisionId]: {
+          ...div,
+          baseId: base.id,
+          originBaseId: base.id,
+          embarkedFleetId: null,
+          mission: 'IDLE',
+        },
+      },
+      regiments: nextRegiments,
+    });
+  },
+
   assignAdmiral: (fleetId, admiralId) => {
     const state = get();
     const fleet = state.fleets[fleetId];
@@ -337,27 +528,30 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const state = get();
     const ship = state.ships[shipId];
     if (!ship || ship.status !== 'ACTIVE' || ship.hp >= ship.maxHp) return;
-    const fState = state.factions[state.playerFaction];
+    const base = ship.baseId ? state.bases[ship.baseId] : null;
+    if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
     const missingHp = ship.maxHp - ship.hp;
     const steelCost = Math.round(missingHp * 0.6);
-    if (fState.resources.steel < steelCost) return;
+    if (base.stockpile.steel < steelCost) return;
 
     const days = Math.max(2, Math.ceil(missingHp / 40));
+    const nextBases = {
+      ...state.bases,
+      [base.id]: {
+        ...base,
+        stockpile: {
+          ...base.stockpile,
+          steel: base.stockpile.steel - steelCost,
+        },
+      },
+    };
     set({
       ships: {
         ...state.ships,
         [shipId]: { ...ship, status: 'REPAIRING', daysRemaining: days },
       },
-      factions: {
-        ...state.factions,
-        [state.playerFaction]: {
-          ...fState,
-          resources: {
-            ...fState.resources,
-            steel: fState.resources.steel - steelCost,
-          },
-        },
-      },
+      bases: nextBases,
+      factions: syncFactionResourceTotals(state.factions, nextBases),
     });
   },
 
@@ -365,12 +559,15 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const state = get();
     const bp = getBlueprint(blueprintId);
     const fState = state.factions[state.playerFaction];
-    const r = fState.resources;
+    const base = state.bases[baseId];
+    if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
+    if (base.portLevel < getRequiredPortLevel(bp.shipClass)) return;
+
     if (
-      r.funds < bp.buildCost.funds ||
-      r.steel < bp.buildCost.steel ||
-      r.oil < bp.buildCost.oil ||
-      r.aluminum < bp.buildCost.aluminum
+      fState.resources.funds < bp.buildCost.funds ||
+      base.stockpile.steel < bp.buildCost.steel ||
+      base.stockpile.oil < bp.buildCost.oil ||
+      base.stockpile.aluminum < bp.buildCost.aluminum
     ) {
       return;
     }
@@ -387,20 +584,32 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       }
     );
 
-    set({
-      ships: { ...state.ships, [newShip.id]: newShip },
-      factions: {
-        ...state.factions,
-        [state.playerFaction]: {
-          ...fState,
-          resources: {
-            funds: r.funds - bp.buildCost.funds,
-            steel: r.steel - bp.buildCost.steel,
-            oil: r.oil - bp.buildCost.oil,
-            aluminum: r.aluminum - bp.buildCost.aluminum,
-          },
+    const nextBases = {
+      ...state.bases,
+      [baseId]: {
+        ...base,
+        stockpile: {
+          steel: base.stockpile.steel - bp.buildCost.steel,
+          oil: base.stockpile.oil - bp.buildCost.oil,
+          aluminum: base.stockpile.aluminum - bp.buildCost.aluminum,
         },
       },
+    };
+    const nextFactions = {
+      ...state.factions,
+      [state.playerFaction]: {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - bp.buildCost.funds,
+        },
+      },
+    };
+
+    set({
+      ships: { ...state.ships, [newShip.id]: newShip },
+      bases: nextBases,
+      factions: syncFactionResourceTotals(nextFactions, nextBases),
     });
   },
 
@@ -432,29 +641,46 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const state = get();
     const base = state.bases[baseId];
     const fState = state.factions[state.playerFaction];
-    if (!base || base.faction !== state.playerFaction) return;
-    if (base[facility] >= 5) return;
+    if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
 
-    const fundCost = 900 * base[facility];
-    const steelCost = 650 * base[facility];
-    if (fState.resources.funds < fundCost || fState.resources.steel < steelCost) return;
+    const cost = getFacilityUpgradeCost(base, facility);
+    if (!cost) return;
+    if (fState.resources.funds < cost.funds || base.stockpile.steel < cost.steel) return;
 
-    set({
-      bases: {
-        ...state.bases,
-        [baseId]: { ...base, [facility]: base[facility] + 1 },
+    const nextLevel = (base[facility] ?? 0) + 1;
+    const upgradedBase = {
+      ...base,
+      [facility]: nextLevel,
+      stockpile: {
+        ...base.stockpile,
+        steel: base.stockpile.steel - cost.steel,
       },
-      factions: {
-        ...state.factions,
-        [state.playerFaction]: {
-          ...fState,
-          resources: {
-            ...fState.resources,
-            funds: fState.resources.funds - fundCost,
-            steel: fState.resources.steel - steelCost,
-          },
+    };
+    if (facility === 'depotLevel') {
+      upgradedBase.maxStockpile = getBaseMaxStockpile(upgradedBase);
+      upgradedBase.maxFood = getBaseMaxFood(upgradedBase);
+      upgradedBase.maxFuel = Math.round(upgradedBase.maxFuel * 1.25);
+      upgradedBase.maxAmmo = Math.round(upgradedBase.maxAmmo * 1.25);
+    }
+
+    const nextBases = {
+      ...state.bases,
+      [baseId]: upgradedBase,
+    };
+    const nextFactions = {
+      ...state.factions,
+      [state.playerFaction]: {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - cost.funds,
         },
       },
+    };
+
+    set({
+      bases: nextBases,
+      factions: syncFactionResourceTotals(nextFactions, nextBases),
     });
   },
 
@@ -462,88 +688,235 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const state = get();
     const base = state.bases[baseId];
     const fState = state.factions[state.playerFaction];
-    if (!base || base.faction !== state.playerFaction) return;
+    if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
     const costFunds = count * 45;
     const costAl = count * 18;
-    if (fState.resources.funds < costFunds || fState.resources.aluminum < costAl) return;
+    if (fState.resources.funds < costFunds || base.stockpile.aluminum < costAl) return;
+
+    const nextBases = {
+      ...state.bases,
+      [baseId]: {
+        ...base,
+        landFighters: type === 'fighters' ? base.landFighters + count : base.landFighters,
+        landBombers: type === 'bombers' ? base.landBombers + count : base.landBombers,
+        stockpile: {
+          ...base.stockpile,
+          aluminum: base.stockpile.aluminum - costAl,
+        },
+      },
+    };
+    const nextFactions = {
+      ...state.factions,
+      [state.playerFaction]: {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - costFunds,
+        },
+      },
+    };
 
     set({
-      bases: {
-        ...state.bases,
-        [baseId]: {
-          ...base,
-          landFighters: type === 'fighters' ? base.landFighters + count : base.landFighters,
-          landBombers: type === 'bombers' ? base.landBombers + count : base.landBombers,
-        },
-      },
-      factions: {
-        ...state.factions,
-        [state.playerFaction]: {
-          ...fState,
-          resources: {
-            ...fState.resources,
-            funds: fState.resources.funds - costFunds,
-            aluminum: fState.resources.aluminum - costAl,
-          },
-        },
-      },
+      bases: nextBases,
+      factions: syncFactionResourceTotals(nextFactions, nextBases),
     });
   },
 
-  recruitBaseGarrison: (baseId, count) => {
+  buildRegiment: (type, baseId) => {
     const state = get();
     const base = state.bases[baseId];
     const fState = state.factions[state.playerFaction];
-    if (!base || base.faction !== state.playerFaction || base.garrison >= base.maxGarrison) return;
-    const actualAdd = Math.min(count, base.maxGarrison - base.garrison);
-    const costFunds = Math.round(actualAdd * 3.5);
-    const costSteel = Math.round(actualAdd * 1.5);
-    if (fState.resources.funds < costFunds || fState.resources.steel < costSteel) return;
+    const spec = REGIMENT_SPECS[type];
+    if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
+    if ((base.factoryLevel ?? 0) < spec.requiredFactoryLevel) return;
+    if (
+      fState.resources.funds < spec.buildCost.funds ||
+      base.stockpile.steel < spec.buildCost.steel ||
+      base.stockpile.oil < spec.buildCost.oil ||
+      base.stockpile.aluminum < spec.buildCost.aluminum
+    ) {
+      return;
+    }
 
-    set({
-      bases: {
-        ...state.bases,
-        [baseId]: {
-          ...base,
-          garrison: base.garrison + actualAdd,
+    const reg = createRegiment(type, state.playerFaction, {
+      baseId,
+      status: 'BUILDING',
+      daysRemaining: spec.buildDays,
+    });
+    const nextBases = {
+      ...state.bases,
+      [baseId]: {
+        ...base,
+        stockpile: {
+          steel: base.stockpile.steel - spec.buildCost.steel,
+          oil: base.stockpile.oil - spec.buildCost.oil,
+          aluminum: base.stockpile.aluminum - spec.buildCost.aluminum,
         },
       },
-      factions: {
-        ...state.factions,
-        [state.playerFaction]: {
-          ...fState,
-          resources: {
-            ...fState.resources,
-            funds: fState.resources.funds - costFunds,
-            steel: fState.resources.steel - costSteel,
-          },
+    };
+    const nextFactions = {
+      ...state.factions,
+      [state.playerFaction]: {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - spec.buildCost.funds,
+        },
+      },
+    };
+    set({
+      regiments: { ...(state.regiments ?? {}), [reg.id]: reg },
+      bases: nextBases,
+      factions: syncFactionResourceTotals(nextFactions, nextBases),
+    });
+  },
+
+  createDivision: (name, baseId, regimentIds = []) => {
+    const state = get();
+    const base = state.bases[baseId];
+    if (!base || base.faction !== state.playerFaction) return;
+    const id = `div_${state.playerFaction.toLowerCase()}_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const validIds = regimentIds
+      .filter((rid) => {
+        const r = state.regiments?.[rid];
+        return r && r.faction === state.playerFaction && r.status === 'ACTIVE' && r.baseId === baseId && !r.divisionId;
+      })
+      .slice(0, MAX_REGIMENTS_PER_DIVISION);
+
+    const nextRegiments = { ...(state.regiments ?? {}) };
+    for (const rid of validIds) {
+      nextRegiments[rid] = { ...nextRegiments[rid], divisionId: id };
+    }
+
+    const div: ArmyDivision = {
+      id,
+      name: name.trim() || `${getBaseName(base)}師團`,
+      faction: state.playerFaction,
+      regimentIds: validIds,
+      mission: 'IDLE',
+      baseId,
+      originBaseId: baseId,
+      targetBaseId: null,
+      activeLineId: null,
+      legDaysTotal: 0,
+      legDaysRemaining: 0,
+      route: [],
+      fuel: 200,
+      maxFuel: 200,
+      ammo: 200,
+      maxAmmo: 200,
+    };
+    const stats = getDivisionStats(div, nextRegiments);
+    div.maxFuel = stats.maxFuel;
+    div.fuel = Math.min(stats.maxFuel, base.fuel);
+    div.maxAmmo = stats.maxAmmo;
+    div.ammo = Math.min(stats.maxAmmo, base.ammo);
+
+    set({
+      regiments: nextRegiments,
+      divisions: { ...(state.divisions ?? {}), [id]: div },
+    });
+  },
+
+  assignRegimentToDivision: (regimentId, divisionId) => {
+    const state = get();
+    const reg = state.regiments?.[regimentId];
+    if (!reg || reg.faction !== state.playerFaction || reg.status !== 'ACTIVE') return;
+
+    const nextDivisions = { ...(state.divisions ?? {}) };
+    if (reg.divisionId && nextDivisions[reg.divisionId]) {
+      const oldDiv = nextDivisions[reg.divisionId];
+      nextDivisions[reg.divisionId] = {
+        ...oldDiv,
+        regimentIds: oldDiv.regimentIds.filter((id) => id !== regimentId),
+      };
+    }
+
+    let nextBaseId = reg.baseId;
+    if (divisionId && nextDivisions[divisionId]) {
+      const targetDiv = nextDivisions[divisionId];
+      if (targetDiv.regimentIds.length >= MAX_REGIMENTS_PER_DIVISION) return;
+      if (targetDiv.baseId && reg.baseId && targetDiv.baseId !== reg.baseId) return;
+      nextDivisions[divisionId] = {
+        ...targetDiv,
+        regimentIds: [...targetDiv.regimentIds, regimentId],
+      };
+      nextBaseId = targetDiv.baseId ?? reg.baseId;
+    }
+
+    set({
+      divisions: nextDivisions,
+      regiments: {
+        ...state.regiments,
+        [regimentId]: { ...reg, divisionId, baseId: nextBaseId },
+      },
+    });
+  },
+
+  dispatchDivision: (divisionId, targetBaseId) => {
+    const state = get();
+    const div = state.divisions?.[divisionId];
+    if (!div || div.faction !== state.playerFaction || !div.baseId) return;
+    if (div.baseId === targetBaseId) return;
+    const stats = getDivisionStats(div, state.regiments ?? {});
+    if (stats.activeCount === 0) return;
+
+    const targetBase = state.bases[targetBaseId];
+    if (!targetBase) return;
+
+    let route: string[] = [];
+    let mission: ArmyDivision['mission'] = 'MARCH';
+
+    if (isHostile(targetBase.faction, div.faction, state.scenarioId)) {
+      const directLine = findConnectingLine(div.baseId, targetBaseId);
+      if (!directLine) return;
+      route = [targetBaseId];
+      mission = 'ATTACK';
+    } else if (targetBase.faction === div.faction) {
+      const path = findLandRoute(state.bases, div.baseId, targetBaseId, div.faction, state.landLineStates);
+      if (path.length < 2) return;
+      route = path.slice(1);
+      mission = 'MARCH';
+    } else {
+      return;
+    }
+
+    const firstLine = findConnectingLine(div.baseId, route[0]);
+    if (!firstLine) return;
+    const railLv = getLineRailLevel(state.landLineStates, firstLine.id);
+    const legDays = getDivisionLegDays(firstLine, railLv, div, state.regiments ?? {});
+
+    set({
+      divisions: {
+        ...state.divisions,
+        [divisionId]: {
+          ...div,
+          mission,
+          originBaseId: div.baseId,
+          targetBaseId,
+          baseId: null,
+          route,
+          activeLineId: firstLine.id,
+          legDaysTotal: legDays,
+          legDaysRemaining: legDays,
+          standingOrderLeg: null,
         },
       },
     });
   },
 
-  redeployGarrisonOverland: (fromBaseId, toBaseId, count) => {
+  setDivisionStandingOrder: (divisionId, order) => {
     const state = get();
-    const from = state.bases[fromBaseId];
-    const to = state.bases[toBaseId];
-    if (!from || !to) return;
-    if (from.faction !== state.playerFaction || to.faction !== state.playerFaction) return;
-    const linked = LAND_LINES.some(
-      (line) =>
-        !line.depot &&
-        controlsLine(line, state.bases, state.playerFaction) &&
-        ((line.from === fromBaseId && line.to === toBaseId) ||
-          (line.from === toBaseId && line.to === fromBaseId))
-    );
-    if (!linked) return;
-    const transferable = Math.min(count, Math.max(0, from.garrison - 100), to.maxGarrison - to.garrison);
-    if (transferable <= 0) return;
-
+    const div = state.divisions?.[divisionId];
+    if (!div || div.faction !== state.playerFaction) return;
     set({
-      bases: {
-        ...state.bases,
-        [fromBaseId]: { ...from, garrison: from.garrison - transferable },
-        [toBaseId]: { ...to, garrison: to.garrison + transferable },
+      divisions: {
+        ...state.divisions,
+        [divisionId]: {
+          ...div,
+          standingOrder: order,
+          standingOrderLeg: order?.enabled ? div.standingOrderLeg ?? null : null,
+        },
       },
     });
   },
@@ -572,17 +945,6 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     set({ activeBattle: updated });
   },
 
-  launchOverlandAssault: (fromBaseId, toBaseId) => {
-    const state = get();
-    if (state.screen !== 'PLAYING' || state.winner || state.activeBattle || state.council) return;
-    const opt = getOverlandAssaultOptions(state, fromBaseId).find(
-      (o) => o.fromBaseId === fromBaseId && o.toBaseId === toBaseId && o.canLaunch
-    );
-    if (!opt) return;
-    const battle = initiateOverlandBattle(state, fromBaseId, toBaseId);
-    set({ speed: 0, activeBattle: battle });
-  },
-
   finishBattle: () => {
     set(applyBattleResult(get()));
   },
@@ -601,8 +963,11 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         factions: state.factions,
         bases: state.bases,
         landShipments: state.landShipments,
+        landLineStates: state.landLineStates,
         ships: state.ships,
         fleets: state.fleets,
+        regiments: state.regiments,
+        divisions: state.divisions,
         admirals: state.admirals,
         telegrams: state.telegrams,
         council: state.council,
@@ -625,6 +990,12 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       if (!raw) return false;
       const parsed = JSON.parse(raw) as GameState;
       parsed.landShipments ??= [];
+      parsed.landLineStates = {
+        ...createInitialLandLineStates(),
+        ...(parsed.landLineStates ?? {}),
+      };
+      parsed.regiments ??= {};
+      parsed.divisions ??= {};
       if (!parsed.factions.USSR) {
         const initial = createInitialGameState(parsed.scenarioId, 'USSR');
         parsed.factions.USSR = initial.factions.USSR;
@@ -646,6 +1017,10 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       for (const { id, x, y } of BASE_TEMPLATES) {
         if (parsed.bases[id]) Object.assign(parsed.bases[id], { x, y });
       }
+      for (const [id, b] of Object.entries(parsed.bases)) {
+        parsed.bases[id] = hydrateBaseEconomy(b, parsed.scenarioId === 'iron_ocean_1943');
+      }
+      parsed.factions = syncFactionResourceTotals(parsed.factions, parsed.bases);
       for (const fleet of Object.values(parsed.fleets)) {
         const port = fleet.baseId && parsed.bases[fleet.baseId];
         if (port) Object.assign(fleet, { x: port.x, y: port.y });

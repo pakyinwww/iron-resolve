@@ -7,9 +7,7 @@ import {
   applyBattleResult,
   canEnterLandPhase,
   initiateBattle,
-  initiateOverlandBattle,
 } from '../battle';
-import { getOverlandAssaultOptions } from '../landTransport';
 import {
   createCouncilSession,
   finalizeCouncil,
@@ -20,11 +18,11 @@ import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
 describe('IRON RESOLVE Global World Engine', () => {
-  it('initializes all 3 scenarios for all 5 global naval powers with 47 world bases', () => {
+  it('initializes all 3 scenarios for all 5 global naval powers with 61 world bases (47 ports + 14 inland)', () => {
     for (const sc of SCENARIOS) {
       for (const fac of ALL_FACTIONS) {
         const state = createInitialGameState(sc.id, fac);
-        expect(Object.keys(state.bases)).toHaveLength(47);
+        expect(Object.keys(state.bases)).toHaveLength(61);
         expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(12);
         expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(50);
         expect(state.factions[fac].resources.funds).toBeGreaterThan(0);
@@ -32,8 +30,9 @@ describe('IRON RESOLVE Global World Engine', () => {
     }
   });
 
-  it('connects every port through bidirectional sea lanes', () => {
+  it('connects every coastal port through bidirectional sea lanes', () => {
     const { bases } = createInitialGameState('tora_1941', 'USN');
+    const coastalPorts = Object.values(bases).filter((b) => b.portLevel > 0);
     const reached = new Set(['pearl_harbor']);
     for (const id of reached) {
       const { neighbors } = bases[id];
@@ -43,7 +42,7 @@ describe('IRON RESOLVE Global World Engine', () => {
         reached.add(neighbor);
       }
     }
-    expect(reached.size).toBe(Object.keys(bases).length);
+    expect(reached.size).toBe(coastalPorts.length);
   });
 
   it('finds global sea-lane routes including Suez/Panama and Atlantic wrap-around', () => {
@@ -225,10 +224,16 @@ describe('Soviet campaigns', () => {
 });
 
 describe('Ground combat (Amphibious & Overland)', () => {
-  it('transitions an amphibious INVADE battle from SURFACE into multi-round LAND combat and captures the base', () => {
+  it('transitions an amphibious INVADE battle from SURFACE into multi-round LAND combat only when LST + embarked division are aboard, then disembarks the division on capture', () => {
     let state = createInitialGameState('tora_1941', 'IJN');
+    useGameStore.setState(state);
+    // Embark Kure garrison division onto ijn_f1 (which has a starter LST)
+    useGameStore.getState().embarkDivision('ijn_f1', 'ijn_gar_kure');
+    state = useGameStore.getState();
+    expect(state.fleets.ijn_f1.embarkedDivisionIds).toContain('ijn_gar_kure');
+    expect(state.divisions.ijn_gar_kure.embarkedFleetId).toBe('ijn_f1');
+
     state.fleets.ijn_f1.mission = 'INVADE';
-    state.bases.wake.garrison = 140;
     state.bases.wake.fortLevel = 1;
 
     const battle = initiateBattle(state, 'ijn_f1', null, 'wake');
@@ -264,79 +269,48 @@ describe('Ground combat (Amphibious & Overland)', () => {
     const after = applyBattleResult(state);
     expect(after.activeBattle).toBeNull();
     expect(after.bases.wake.faction).toBe('IJN');
-    expect(after.bases.wake.garrison).toBeGreaterThan(0);
+    // Embarked division physically landed on Wake Island!
+    expect(after.divisions.ijn_gar_kure.baseId).toBe('wake');
+    expect(after.divisions.ijn_gar_kure.embarkedFleetId).toBeNull();
+    expect(after.fleets.ijn_f1.embarkedDivisionIds).toEqual([]);
   });
 
-  it('supports overland assaults across contested corridors and respects Soviet-Japanese neutrality', () => {
-    const tora = createInitialGameState('tora_1941', 'IJN');
-    expect(getOverlandAssaultOptions(tora, 'dalian')).toEqual([]);
+  it('prevents naval shore bombardment (BOMBARD) from capturing an enemy base without an amphibious INVADE landing', () => {
+    let state = createInitialGameState('tora_1941', 'IJN');
+    state.fleets.ijn_f1.mission = 'BOMBARD';
+    state.bases.wake.fortLevel = 1;
 
-    const alt = createInitialGameState('iron_ocean_1943', 'IJN');
-    const manchuriaOpts = getOverlandAssaultOptions(alt, 'dalian');
-    expect(manchuriaOpts).toHaveLength(1);
-    expect(manchuriaOpts[0].toBaseId).toBe('vladivostok');
+    const battle = initiateBattle(state, 'ijn_f1', null, 'wake');
+    state = { ...state, activeBattle: battle };
+    state = { ...state, activeBattle: advanceBattlePhase(state) }; // RECON -> AIR
+    state = { ...state, activeBattle: advanceBattlePhase(state, 'ALL_OUT') }; // AIR -> SURFACE
+    expect(canEnterLandPhase(state, state.activeBattle!)).toBe(false);
 
-    // Launch overland offensive in North Africa (KMS Tripoli -> RN Alexandria)
-    let state = createInitialGameState('tora_1941', 'KMS');
-    const tripoliBefore = state.bases.tripoli.garrison;
-    state.bases.alexandria.garrison = 110;
-    state.bases.alexandria.fortLevel = 1;
-
-    useGameStore.setState(state);
-    useGameStore.getState().launchOverlandAssault('tripoli', 'alexandria');
-    let active = useGameStore.getState().activeBattle;
-    expect(active).not.toBeNull();
-    expect(active!.battleType).toBe('OVERLAND');
-    expect(active!.phase).toBe('LAND');
-    expect(active!.landBattle?.mode).toBe('OVERLAND');
-
-    // Test WITHDRAW ends immediately without capturing
-    const withdrawn = advanceBattlePhase(useGameStore.getState(), undefined, 'WITHDRAW');
-    expect(withdrawn.phase).toBe('RESULT');
-    expect(withdrawn.baseCaptured).toBe(false);
-    expect(withdrawn.landBattle?.outcome).toBe('WITHDRAWN');
-
-    // Run actual offensive to capture
-    state = { ...state, activeBattle: initiateOverlandBattle(state, 'tripoli', 'alexandria') };
-    let guard = 0;
-    while (state.activeBattle!.phase === 'LAND' && guard < 5) {
-      state = {
-        ...state,
-        activeBattle: advanceBattlePhase(state, undefined, 'AIR_SUPPORT'),
-      };
-      guard += 1;
-    }
+    // SURFACE -> RESULT directly (no LAND phase, no capture)
+    state = { ...state, activeBattle: advanceBattlePhase(state) };
     expect(state.activeBattle!.phase).toBe('RESULT');
-    expect(state.activeBattle!.baseCaptured).toBe(true);
+    expect(state.activeBattle!.baseCaptured).toBe(false);
 
     const after = applyBattleResult(state);
-    expect(after.bases.alexandria.faction).toBe('KMS');
-    expect(after.bases.tripoli.garrison).toBeLessThan(tripoliBefore);
+    expect(after.bases.wake.faction).toBe('USN');
   });
 
-  it('allows High Command direct Army/Navy budget allocation, garrison recruitment, and overland troop redeployment', () => {
+  it('allows High Command direct Army/Navy budget allocation and division overland redeployment', () => {
     let state = createInitialGameState('tora_1941', 'IJN');
-    state.bases.yokosuka.garrison = 400;
+    state.bases.yokosuka.ammo = 400;
     state = { ...state, council: createCouncilSession(state) };
     state = setCouncilBudgetShare(state, 35);
     expect(state.council!.navyShare).toBe(35);
     expect(state.council!.armyShare).toBe(65);
 
-    const beforeYokosuka = state.bases.yokosuka.garrison;
+    const beforeAmmo = state.bases.yokosuka.ammo;
     state = finalizeCouncil(state, 'manila');
-    expect(state.bases.yokosuka.garrison).toBeGreaterThan(beforeYokosuka);
+    expect(state.bases.yokosuka.ammo).toBeGreaterThan(beforeAmmo);
 
+    // Redeploy IJN division overland from Kure -> Yokosuka
     useGameStore.setState(state);
-    const beforeFunds = useGameStore.getState().factions.IJN.resources.funds;
-    const beforeGarrison = useGameStore.getState().bases.yokosuka.garrison;
-    useGameStore.getState().recruitBaseGarrison('yokosuka', 100);
-    expect(useGameStore.getState().bases.yokosuka.garrison).toBe(beforeGarrison + 100);
-    expect(useGameStore.getState().factions.IJN.resources.funds).toBe(beforeFunds - 350);
-
-    const kureBefore = useGameStore.getState().bases.kure.garrison;
-    const yokoBefore = useGameStore.getState().bases.yokosuka.garrison;
-    useGameStore.getState().redeployGarrisonOverland('kure', 'yokosuka', 100);
-    expect(useGameStore.getState().bases.kure.garrison).toBe(kureBefore - 100);
-    expect(useGameStore.getState().bases.yokosuka.garrison).toBe(yokoBefore + 100);
+    useGameStore.getState().dispatchDivision('ijn_gar_kure', 'yokosuka');
+    expect(useGameStore.getState().divisions['ijn_gar_kure'].mission).toBe('MARCH');
+    expect(useGameStore.getState().divisions['ijn_gar_kure'].targetBaseId).toBe('yokosuka');
   });
 });

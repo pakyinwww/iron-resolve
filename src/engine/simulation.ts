@@ -1,6 +1,14 @@
 import { formatGameDate } from '../data/scenarios';
-import { settleLand } from './landTransport';
+import {
+  controlsLine,
+  createInitialLandLineStates,
+  findLandRoute,
+  getLineRailLevel,
+  LAND_LINES,
+  settleLand,
+} from './landTransport';
 import { createShipFromBlueprint, SHIP_BLUEPRINTS } from '../data/ships';
+import { createRegiment, REGIMENT_SPECS } from '../data/regiments';
 import { TECH_TREE } from '../data/tech';
 import i18n from '../i18n';
 import {
@@ -15,6 +23,7 @@ import {
 } from '../i18n/helpers';
 import {
   ALL_FACTIONS,
+  ArmyDivision,
   Base,
   Faction,
   FACTION_META,
@@ -24,11 +33,32 @@ import {
   getAlliance,
   isNeutral,
   isHostile,
+  Regiment,
   Ship,
   TelegramMessage,
 } from '../types/game';
+import {
+  findConnectingLine,
+  getDivisionLegDays,
+  getDivisionStats,
+  MAX_REGIMENTS_PER_DIVISION,
+  stepArmyDaily,
+} from './army';
 import { advanceBattlePhase, applyBattleResult, initiateBattle } from './battle';
 import { createCouncilSession } from './council';
+import {
+  getBaseDailyFoodOutput,
+  getBaseEffectiveDailyOutput,
+  getRequiredPortLevel,
+  hydrateBaseEconomy,
+  syncFactionResourceTotals,
+} from './economy';
+import {
+  getTotalCargoAmount,
+  loadCargoForOrder,
+  shouldTriggerStandingOrder,
+  unloadCargoAtBase,
+} from './standingOrders';
 import { findSeaRoute, getDistance, getWrappedDeltaX, wrapX } from './pathfinding';
 
 function pushTelegram(
@@ -65,14 +95,30 @@ export function getFleetSpeed(fleet: Fleet, ships: Record<string, Ship>): number
   return anyOutOfFuel ? Math.max(8, Math.round(minSpeed * 0.35)) : minSpeed;
 }
 
+export const DIVISION_CARGO_FOOTPRINT = 2500;
+
 export function getFleetCargoCapacity(
+  fleet: Fleet,
+  ships: Record<string, Ship>
+): number {
+  const raw = fleet.shipIds
+    .map((id) => ships[id])
+    .filter((s) => s && s.status === 'ACTIVE')
+    .reduce((acc, s) => acc + s.cargoCapacity, 0);
+  const troopLoad = (fleet.embarkedDivisionIds?.length ?? 0) * DIVISION_CARGO_FOOTPRINT;
+  return Math.max(0, raw - troopLoad);
+}
+
+/**
+ * Each active Transport Ship (AO) can carry either cargo or 1 embarked Army Division.
+ */
+export function getFleetLstCapacity(
   fleet: Fleet,
   ships: Record<string, Ship>
 ): number {
   return fleet.shipIds
     .map((id) => ships[id])
-    .filter((s) => s && s.status === 'ACTIVE')
-    .reduce((acc, s) => acc + s.cargoCapacity, 0);
+    .filter((s) => s && s.status === 'ACTIVE' && s.shipClass === 'AO').length;
 }
 
 /**
@@ -102,7 +148,12 @@ export function advanceOneDay(prevState: GameState): GameState {
 
   const bases: Record<string, Base> = {};
   for (const [k, b] of Object.entries(prevState.bases)) {
-    bases[k] = { ...b };
+    const hydrated = b.stockpile && b.maxStockpile ? b : hydrateBaseEconomy(b);
+    bases[k] = {
+      ...hydrated,
+      stockpile: { ...hydrated.stockpile! },
+      maxStockpile: { ...hydrated.maxStockpile! },
+    };
   }
 
   const ships: Record<string, Ship> = {};
@@ -112,35 +163,115 @@ export function advanceOneDay(prevState: GameState): GameState {
 
   const fleets: Record<string, Fleet> = {};
   for (const [k, f] of Object.entries(prevState.fleets)) {
-    fleets[k] = { ...f, shipIds: [...f.shipIds], route: [...f.route] };
+    fleets[k] = {
+      ...f,
+      shipIds: [...f.shipIds],
+      route: [...f.route],
+      embarkedDivisionIds: f.embarkedDivisionIds ? [...f.embarkedDivisionIds] : [],
+      cargo: f.cargo ? { ...f.cargo } : undefined,
+      standingOrder: f.standingOrder
+        ? {
+            ...f.standingOrder,
+            cargoFilter: [...f.standingOrder.cargoFilter],
+            returnCargoFilter: f.standingOrder.returnCargoFilter
+              ? [...f.standingOrder.returnCargoFilter]
+              : undefined,
+          }
+        : f.standingOrder,
+    };
   }
 
   let telegrams = [...prevState.telegrams];
   let speed = prevState.speed;
 
+  const regiments: Record<string, Regiment> = {};
+  for (const [k, r] of Object.entries(prevState.regiments ?? {})) {
+    regiments[k] = { ...r };
+  }
+  const divisions: Record<string, ArmyDivision> = {};
+  for (const [k, d] of Object.entries(prevState.divisions ?? {})) {
+    divisions[k] = {
+      ...d,
+      regimentIds: [...d.regimentIds],
+      route: [...d.route],
+      cargo: d.cargo ? { ...d.cargo } : undefined,
+      standingOrder: d.standingOrder
+        ? {
+            ...d.standingOrder,
+            cargoFilter: [...d.standingOrder.cargoFilter],
+            returnCargoFilter: d.standingOrder.returnCargoFilter
+              ? [...d.standingOrder.returnCargoFilter]
+              : undefined,
+          }
+        : d.standingOrder,
+    };
+  }
+
+  const landLineStates = {
+    ...createInitialLandLineStates(),
+    ...(prevState.landLineStates ?? {}),
+  };
+  for (const [k, ls] of Object.entries(landLineStates)) {
+    landLineStates[k] = { ...ls };
+  }
+
+  // Advance active railway construction projects
+  for (const line of LAND_LINES) {
+    const ls = landLineStates[line.id];
+    if (!ls || !ls.upgradingDaysLeft || ls.upgradingDaysLeft <= 0) continue;
+    if (!controlsLine(line, bases, prevState.playerFaction)) {
+      ls.upgradingDaysLeft = 0;
+      continue;
+    }
+    ls.upgradingDaysLeft -= 1;
+    if (ls.upgradingDaysLeft <= 0) {
+      ls.upgradingDaysLeft = 0;
+      if (ls.railLevel < 2) {
+        ls.railLevel = (ls.railLevel + 1) as 0 | 1 | 2;
+        const fromName = bases[line.from] ? getBaseName(bases[line.from]) : line.from;
+        const toName = bases[line.to] ? getBaseName(bases[line.to]) : line.to;
+        telegrams = pushTelegram(
+          telegrams,
+          nextDay,
+          dateStr,
+          i18n.t('rail.upgradeDoneTitle', { from: fromName, to: toName }),
+          i18n.t('rail.upgradeDoneBody', { from: fromName, to: toName, level: ls.railLevel }),
+          'CONSTRUCTION'
+        );
+      }
+    }
+  }
+
   // 1. Daily Resource Income & Base Local Production
   for (const base of Object.values(bases)) {
     const fState = factions[base.faction];
     const share = fState.navyBudgetShare / 100;
-    fState.resources.funds += Math.round(base.dailyOutput.funds * share);
-    fState.resources.steel += Math.round(base.dailyOutput.steel * share);
-    fState.resources.oil += Math.round(base.dailyOutput.oil * share);
-    fState.resources.aluminum += Math.round(base.dailyOutput.aluminum * share);
+    const eff = getBaseEffectiveDailyOutput(base);
 
-    // Local fuel/ammo trickle at HQ and Oil Hubs
-    if (base.isHQ || base.dailyOutput.oil >= 150) {
-      base.fuel = Math.min(base.maxFuel, base.fuel + Math.round(base.dailyOutput.oil * 2.2 + 80));
+    // National funds accrue to central treasury
+    fState.resources.funds += Math.round(eff.funds * share);
+
+    // Physical resources (steel, oil, aluminum) stay in each base's local warehouse
+    const stock = base.stockpile!;
+    const cap = base.maxStockpile!;
+    stock.steel = Math.min(cap.steel, stock.steel + Math.round(eff.steel * share));
+    stock.oil = Math.min(cap.oil, stock.oil + Math.round(eff.oil * share));
+    stock.aluminum = Math.min(cap.aluminum, stock.aluminum + Math.round(eff.aluminum * share));
+
+    // Local fuel/ammo trickle at HQ, Oil Hubs, and industrial factories
+    if (base.isHQ || eff.oil >= 120) {
+      base.fuel = Math.min(base.maxFuel, base.fuel + Math.round(eff.oil * 2.2 + 80));
     }
-    if (base.isHQ || base.portLevel >= 4) {
-      base.ammo = Math.min(base.maxAmmo, base.ammo + Math.round(base.dailyOutput.steel * 1.4 + 40));
+    if (base.isHQ || base.portLevel >= 4 || (base.factoryLevel ?? 0) >= 2) {
+      base.ammo = Math.min(
+        base.maxAmmo,
+        base.ammo + Math.round(eff.steel * 1.4 + 40 + (base.factoryLevel ?? 0) * 20)
+      );
     }
 
-    // Garrison recovery at friendly bases scaled by Army budget share
-    if (base.garrison < base.maxGarrison) {
-      const armyShare = 100 - (factions[base.faction]?.navyBudgetShare ?? 50);
-      const dailyRecruit = Math.max(3, Math.round(2 + (armyShare / 100) * 6));
-      base.garrison = Math.min(base.maxGarrison, base.garrison + dailyRecruit);
-    }
+    // Daily local food/ration production
+    const maxFood = base.maxFood ?? 4000;
+    base.food = Math.min(maxFood, (base.food ?? 0) + getBaseDailyFoodOutput(base));
   }
 
   // 2. Ship Building & Dockyard Repairs
@@ -246,6 +377,10 @@ export function advanceOneDay(prevState: GameState): GameState {
             sh.ammo += transfer;
             base.ammo -= transfer;
           }
+          // Daily fleet crew food rations consumed from docked port
+          const shipFood = sh.shipClass === 'BB' || sh.shipClass === 'CV' ? 4 : 2;
+          base.food = Math.max(0, (base.food ?? 0) - shipFood);
+
           // Replenish aircraft using national aluminum
           const currentPlanes =
             sh.airWing.fighters + sh.airWing.diveBombers + sh.airWing.torpedoBombers;
@@ -258,6 +393,46 @@ export function advanceOneDay(prevState: GameState): GameState {
               add - Math.ceil(add * 0.4) - Math.floor(add * 0.3)
             );
             factions[fleet.faction].resources.aluminum -= add * 5;
+          }
+        }
+        // Refuel/rearm done; evaluate standing order if docked & IDLE
+        if (fleet.mission === 'IDLE' && fleet.standingOrder?.enabled && fleet.baseId) {
+          const order = fleet.standingOrder;
+          const origin = bases[order.originBaseId];
+          const dest = bases[order.destinationBaseId];
+          if (!origin || !dest || origin.faction !== fleet.faction || dest.faction !== fleet.faction) {
+            if (order.pauseOnDanger) {
+              order.enabled = false;
+              if (fleet.faction === prevState.playerFaction) {
+                telegrams = pushTelegram(
+                  telegrams,
+                  nextDay,
+                  dateStr,
+                  i18n.t('standingOrder.pausedTitle', { unit: getFleetName(fleet) }),
+                  i18n.t('standingOrder.pausedBody', { unit: getFleetName(fleet) }),
+                  'LOGISTICS'
+                );
+              }
+            }
+          } else if (fleet.baseId === order.originBaseId) {
+            const cap = getFleetCargoCapacity(fleet, ships);
+            if (cap > 0 && shouldTriggerStandingOrder(order, origin, dest)) {
+              const cargo = loadCargoForOrder(origin, dest, order.cargoFilter, order.reserveAtOrigin, cap);
+              if (getTotalCargoAmount(cargo) > 0) {
+                const route = findSeaRoute(bases, origin.id, dest.id, fleet.faction, prevState.scenarioId);
+                if (route.length > 0) {
+                  fleet.cargo = cargo;
+                  fleet.mission = 'SUPPLY';
+                  fleet.standingOrderLeg = 'OUTBOUND';
+                  fleet.baseId = null;
+                  fleet.originBaseId = origin.id;
+                  fleet.targetBaseId = dest.id;
+                  fleet.route = route;
+                } else {
+                  unloadCargoAtBase(origin, cargo);
+                }
+              }
+            }
           }
         }
       }
@@ -377,7 +552,60 @@ export function advanceOneDay(prevState: GameState): GameState {
           fleet.originBaseId = nextBase.id;
           fleet.targetBaseId = null;
 
-          // Unload supply cargo if on SUPPLY mission
+          // Unload standing-order cargo if on SUPPLY mission with standingOrder
+          if (fleet.mission === 'SUPPLY' && fleet.standingOrder) {
+            const order = fleet.standingOrder;
+            const { totalDelivered, leftover } = unloadCargoAtBase(nextBase, fleet.cargo);
+            fleet.cargo = getTotalCargoAmount(leftover) > 0 ? leftover : undefined;
+
+            if (totalDelivered > 0 && fleet.faction === prevState.playerFaction) {
+              const baseName = getBaseName(nextBase);
+              telegrams = pushTelegram(
+                telegrams,
+                nextDay,
+                dateStr,
+                i18n.t('standingOrder.deliveredTitle', { base: baseName }),
+                i18n.t('standingOrder.deliveredBody', {
+                  unit: getFleetName(fleet),
+                  base: baseName,
+                  amount: totalDelivered,
+                }),
+                'LOGISTICS'
+              );
+            }
+
+            if (fleet.standingOrderLeg === 'OUTBOUND') {
+              const origin = bases[order.originBaseId];
+              if (origin && origin.faction === fleet.faction && nextBase.id !== origin.id) {
+                // Optionally load return cargo
+                if (order.returnCargoFilter && order.returnCargoFilter.length > 0) {
+                  const cap = Math.max(0, getFleetCargoCapacity(fleet, ships) - getTotalCargoAmount(fleet.cargo));
+                  if (cap > 0) {
+                    const retCargo = loadCargoForOrder(nextBase, origin, order.returnCargoFilter, 0, cap);
+                    fleet.cargo = { ...(fleet.cargo ?? {}), ...retCargo };
+                  }
+                }
+                const backRoute = findSeaRoute(bases, nextBase.id, origin.id, fleet.faction, prevState.scenarioId);
+                if (backRoute.length > 0) {
+                  fleet.standingOrderLeg = 'RETURN';
+                  fleet.targetBaseId = origin.id;
+                  fleet.baseId = null;
+                  fleet.route = backRoute;
+                  continue;
+                }
+              }
+              fleet.standingOrderLeg = null;
+              fleet.mission = 'IDLE';
+              continue;
+            } else {
+              // Returned to origin
+              fleet.standingOrderLeg = null;
+              fleet.mission = 'IDLE';
+              continue;
+            }
+          }
+
+          // Unload legacy supply cargo if on SUPPLY mission
           if (fleet.mission === 'SUPPLY' && (fleet.cargoFuel > 0 || fleet.cargoAmmo > 0)) {
             const addedFuel = Math.min(nextBase.maxFuel - nextBase.fuel, fleet.cargoFuel);
             const addedAmmo = Math.min(nextBase.maxAmmo - nextBase.ammo, fleet.cargoAmmo);
@@ -516,14 +744,31 @@ export function advanceOneDay(prevState: GameState): GameState {
   }
 
   // Build intermediate state
+  stepArmyDaily({
+    nextDay,
+    dateStr,
+    playerFaction: prevState.playerFaction,
+    scenarioId: prevState.scenarioId,
+    bases,
+    landLineStates,
+    regiments,
+    divisions,
+    addTelegram: (title, body, category) => {
+      telegrams = pushTelegram(telegrams, nextDay, dateStr, title, body, category);
+    },
+  });
+
   let nextState: GameState = {
     ...prevState,
     dayCount: nextDay,
     speed,
     factions,
     bases,
+    landLineStates,
     ships,
     fleets,
+    regiments,
+    divisions,
     telegrams,
   };
 
@@ -620,7 +865,10 @@ export function advanceOneDay(prevState: GameState): GameState {
     };
   }
 
-  return nextState;
+  return {
+    ...nextState,
+    factions: syncFactionResourceTotals(nextState.factions, nextState.bases),
+  };
 }
 
 /**
@@ -653,11 +901,12 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
     }
   }
 
-  // B. Build a cruiser if wealthy and fewer than 22 ships
+  // B. Build a cruiser if wealthy and fewer than 22 ships (using local base stockpile + portLevel)
   const aiShips = Object.values(ships).filter(
     (s) => s.faction === aiFaction && s.status !== 'SUNK'
   );
-  if (aiShips.length < 22 && fState.resources.funds > 3500 && fState.resources.steel > 2500) {
+  const nextBases = { ...bases };
+  if (aiShips.length < 22 && fState.resources.funds > 3500) {
     const cruiserMap: Record<Faction, string> = {
       IJN: 'ijn_takao',
       KMS: 'kms_hipper',
@@ -667,29 +916,45 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
     };
     const bp = SHIP_BLUEPRINTS.find((b) => b.id === cruiserMap[aiFaction]);
     if (bp) {
-      const hqId = FACTION_META[aiFaction].hqBaseId;
-      const newShip = createShipFromBlueprint(
-        bp.id,
-        i18n.t('telegrams.aiShipName', {
-          className: getBlueprintClassName(bp),
-          day: state.dayCount,
-        }),
-        {
-          baseId: hqId,
-          status: 'BUILDING',
-          daysRemaining: bp.buildDays,
-        }
+      const reqPort = getRequiredPortLevel(bp.shipClass);
+      const buildBase = Object.values(nextBases).find(
+        (b) =>
+          b.faction === aiFaction &&
+          b.portLevel >= reqPort &&
+          (b.stockpile?.steel ?? 0) >= bp.buildCost.steel &&
+          (b.stockpile?.oil ?? 0) >= bp.buildCost.oil &&
+          (b.stockpile?.aluminum ?? 0) >= bp.buildCost.aluminum
       );
-      ships[newShip.id] = newShip;
-      factions[aiFaction] = {
-        ...factions[aiFaction],
-        resources: {
-          funds: factions[aiFaction].resources.funds - bp.buildCost.funds,
-          steel: factions[aiFaction].resources.steel - bp.buildCost.steel,
-          oil: factions[aiFaction].resources.oil - bp.buildCost.oil,
-          aluminum: factions[aiFaction].resources.aluminum - bp.buildCost.aluminum,
-        },
-      };
+      if (buildBase && buildBase.stockpile) {
+        const newShip = createShipFromBlueprint(
+          bp.id,
+          i18n.t('telegrams.aiShipName', {
+            className: getBlueprintClassName(bp),
+            day: state.dayCount,
+          }),
+          {
+            baseId: buildBase.id,
+            status: 'BUILDING',
+            daysRemaining: bp.buildDays,
+          }
+        );
+        ships[newShip.id] = newShip;
+        nextBases[buildBase.id] = {
+          ...buildBase,
+          stockpile: {
+            steel: buildBase.stockpile.steel - bp.buildCost.steel,
+            oil: buildBase.stockpile.oil - bp.buildCost.oil,
+            aluminum: buildBase.stockpile.aluminum - bp.buildCost.aluminum,
+          },
+        };
+        factions[aiFaction] = {
+          ...factions[aiFaction],
+          resources: {
+            ...factions[aiFaction].resources,
+            funds: factions[aiFaction].resources.funds - bp.buildCost.funds,
+          },
+        };
+      }
     }
   }
 
@@ -728,10 +993,138 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
     }
   }
 
+  // D. Army AI: reinforce divisions & launch overland offensives
+  const nextRegiments = { ...(state.regiments ?? {}) };
+  const nextDivisions = { ...(state.divisions ?? {}) };
+
+  if (state.dayCount % 14 === 0 && factions[aiFaction].resources.funds > 1200) {
+    // Reinforce an under-strength idle division at a factory base
+    const aiDivUnder = Object.values(nextDivisions).find(
+      (d) =>
+        d.faction === aiFaction &&
+        d.baseId &&
+        d.regimentIds.length < MAX_REGIMENTS_PER_DIVISION &&
+        (nextBases[d.baseId]?.factoryLevel ?? 0) >= 1
+    );
+    if (aiDivUnder && aiDivUnder.baseId) {
+      const b = nextBases[aiDivUnder.baseId];
+      const fLv = b.factoryLevel ?? 0;
+      const desiredType = fLv >= 4 ? 'ARMOR' : fLv >= 3 ? 'ARTILLERY' : 'INFANTRY';
+      const spec = REGIMENT_SPECS[desiredType];
+      if (
+        b.stockpile &&
+        factions[aiFaction].resources.funds >= spec.buildCost.funds &&
+        b.stockpile.steel >= spec.buildCost.steel &&
+        b.stockpile.oil >= spec.buildCost.oil &&
+        b.stockpile.aluminum >= spec.buildCost.aluminum
+      ) {
+        const reg = createRegiment(desiredType, aiFaction, {
+          baseId: b.id,
+          divisionId: aiDivUnder.id,
+          status: 'BUILDING',
+          daysRemaining: spec.buildDays,
+        });
+        nextRegiments[reg.id] = reg;
+        nextDivisions[aiDivUnder.id] = {
+          ...aiDivUnder,
+          regimentIds: [...aiDivUnder.regimentIds, reg.id],
+        };
+        nextBases[b.id] = {
+          ...b,
+          stockpile: {
+            steel: b.stockpile.steel - spec.buildCost.steel,
+            oil: b.stockpile.oil - spec.buildCost.oil,
+            aluminum: b.stockpile.aluminum - spec.buildCost.aluminum,
+          },
+        };
+        factions[aiFaction] = {
+          ...factions[aiFaction],
+          resources: {
+            ...factions[aiFaction].resources,
+            funds: factions[aiFaction].resources.funds - spec.buildCost.funds,
+          },
+        };
+      }
+    }
+  }
+
+  if (state.dayCount % 16 === 0) {
+    const idleCombatDivs = Object.values(nextDivisions).filter((d) => {
+      if (d.faction !== aiFaction || d.mission !== 'IDLE' || !d.baseId) return false;
+      const stats = getDivisionStats(d, nextRegiments);
+      return stats.activeCount >= 2 && stats.softAttack >= 30 && stats.org >= stats.maxOrg * 0.65;
+    });
+
+    for (const div of idleCombatDivs.slice(0, 1)) {
+      const curBaseId = div.baseId!;
+      // 1) Adjacent hostile base -> ATTACK
+      const attackLine = LAND_LINES.find(
+        (l) =>
+          !l.depot &&
+          ((l.from === curBaseId && isHostile(nextBases[l.to]?.faction, aiFaction, state.scenarioId)) ||
+            (l.to === curBaseId && isHostile(nextBases[l.from]?.faction, aiFaction, state.scenarioId)))
+      );
+      if (attackLine) {
+        const targetId = attackLine.from === curBaseId ? attackLine.to : attackLine.from;
+        const railLv = getLineRailLevel(state.landLineStates, attackLine.id);
+        const legDays = getDivisionLegDays(attackLine, railLv, div, nextRegiments);
+        nextDivisions[div.id] = {
+          ...div,
+          mission: 'ATTACK',
+          originBaseId: curBaseId,
+          targetBaseId: targetId,
+          baseId: null,
+          route: [targetId],
+          activeLineId: attackLine.id,
+          legDaysTotal: legDays,
+          legDaysRemaining: legDays,
+        };
+        continue;
+      }
+
+      // 2) Otherwise march toward a friendly frontline base adjacent to a hostile base
+      const frontBase = Object.values(nextBases).find(
+        (b) =>
+          b.faction === aiFaction &&
+          b.id !== curBaseId &&
+          LAND_LINES.some(
+            (l) =>
+              !l.depot &&
+              ((l.from === b.id && isHostile(nextBases[l.to]?.faction, aiFaction, state.scenarioId)) ||
+                (l.to === b.id && isHostile(nextBases[l.from]?.faction, aiFaction, state.scenarioId)))
+          )
+      );
+      if (frontBase) {
+        const path = findLandRoute(nextBases, curBaseId, frontBase.id, aiFaction, state.landLineStates);
+        if (path.length >= 2) {
+          const firstLine = findConnectingLine(path[0], path[1]);
+          if (firstLine) {
+            const railLv = getLineRailLevel(state.landLineStates, firstLine.id);
+            const legDays = getDivisionLegDays(firstLine, railLv, div, nextRegiments);
+            nextDivisions[div.id] = {
+              ...div,
+              mission: 'MARCH',
+              originBaseId: curBaseId,
+              targetBaseId: frontBase.id,
+              baseId: null,
+              route: path.slice(1),
+              activeLineId: firstLine.id,
+              legDaysTotal: legDays,
+              legDaysRemaining: legDays,
+            };
+          }
+        }
+      }
+    }
+  }
+
   return {
     ...state,
-    factions,
+    bases: nextBases,
+    factions: syncFactionResourceTotals(factions, nextBases),
     ships,
     fleets,
+    regiments: nextRegiments,
+    divisions: nextDivisions,
   };
 }

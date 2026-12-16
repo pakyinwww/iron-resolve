@@ -218,89 +218,34 @@ export function initiateBattle(
   };
 }
 
-export function initiateOverlandBattle(
-  state: GameState,
-  fromBaseId: string,
-  toBaseId: string
-): BattleState {
-  const origin = state.bases[fromBaseId];
-  const target = state.bases[toBaseId];
-  if (!origin || !target) throw new Error('Invalid overland battle bases');
+function getBaseDivisionDefenseHp(state: GameState, baseId: string): number {
+  const base = state.bases[baseId];
+  if (!base) return 0;
+  let totalHp = 0;
+  for (const div of Object.values(state.divisions ?? {})) {
+    if (div.baseId !== baseId || div.faction !== base.faction) continue;
+    for (const rid of div.regimentIds) {
+      const r = state.regiments?.[rid];
+      if (r && r.status === 'ACTIVE') totalHp += r.hp;
+    }
+  }
+  return totalHp;
+}
 
-  const attackerFaction = origin.faction;
-  const defenderFaction = target.faction;
-  const weatherRoll = (state.dayCount * 13 + origin.garrison) % 10;
-  const weather: BattleState['weather'] =
-    weatherRoll < 6 ? 'CLEAR' : weatherRoll < 9 ? 'CLOUDY' : 'SQUALL';
-
-  const attackerTroops = Math.max(80, Math.round(origin.garrison * 0.7));
-  const defenderTroops = Math.max(0, target.garrison);
-  const maxFortHp = Math.max(100, target.fortLevel * 100);
-  const airSupportPower = origin.landBombers * 2 + Math.round(origin.landFighters * 0.6);
-
-  const locationName = i18n.t('battle.locationOverland', {
-    from: getBaseName(origin),
-    to: getBaseName(target),
-  });
-
-  const landBattle: LandBattleState = {
-    mode: 'OVERLAND',
-    round: 1,
-    maxRounds: 3,
-    attackerTroops,
-    attackerMaxTroops: attackerTroops,
-    defenderTroops,
-    defenderMaxTroops: Math.max(1, defenderTroops),
-    fortHp: maxFortHp,
-    maxFortHp,
-    navalSupportPower: 0,
-    airSupportPower,
-    lastTactic: null,
-    outcome: 'ONGOING',
-  };
-
-  const logs: BattleLogEntry[] = [
-    {
-      phase: 'LAND',
-      text: i18n.t('battle.logs.overlandStart', {
-        from: getBaseName(origin),
-        to: getBaseName(target),
-        atkTroops: attackerTroops,
-        defTroops: defenderTroops,
-        weather: getWeatherLabel(weather),
-      }),
-      highlight: attackerFaction,
-    },
-  ];
-
-  return {
-    id: `land_${state.dayCount}_${fromBaseId}_${toBaseId}`,
-    battleType: 'OVERLAND',
-    locationName,
-    locationX: target.x,
-    locationY: target.y,
-    baseId: toBaseId,
-    attackerBaseId: fromBaseId,
-    attackerFaction,
-    defenderFaction,
-    attackerFleetId: null,
-    defenderFleetId: null,
-    phase: 'LAND',
-    stance: 'ALL_OUT',
-    isNight: false,
-    weather,
-    reconWinner: 'TIE',
-    attackerReconScore: 50,
-    defenderReconScore: 50,
-    attackerShips: [],
-    defenderShips: [],
-    baseDamageDealt: 0,
-    garrisonDamageDealt: 0,
-    baseCaptured: false,
-    landBattle,
-    logs,
-    animationSeed: (Date.now() + state.dayCount * 31) % 10000,
-  };
+function getEmbarkedDivisionHp(state: GameState, fleetId: string | null): number {
+  if (!fleetId) return 0;
+  const fleet = state.fleets[fleetId];
+  if (!fleet || !fleet.embarkedDivisionIds?.length) return 0;
+  let totalHp = 0;
+  for (const divId of fleet.embarkedDivisionIds) {
+    const div = state.divisions?.[divId];
+    if (!div) continue;
+    for (const rid of div.regimentIds) {
+      const r = state.regiments?.[rid];
+      if (r && r.status === 'ACTIVE') totalHp += r.hp;
+    }
+  }
+  return totalHp;
 }
 
 function createAmphibiousLandBattle(
@@ -310,31 +255,25 @@ function createAmphibiousLandBattle(
   atkAdm: Admiral | null
 ): LandBattleState {
   const aliveSnaps = battle.attackerShips.filter((s) => !s.sunk && s.hp > 0);
-  let baseTroops = 0;
   let navalFirepower = 0;
   let carrierPlanes = 0;
 
   for (const sn of aliveSnaps) {
     const sh = state.ships[sn.shipId];
     if (!sh) continue;
-    if (sh.shipClass === 'AO') baseTroops += 180;
-    else if (sh.shipClass === 'BB') baseTroops += 75;
-    else if (sh.shipClass === 'CA') baseTroops += 55;
-    else if (sh.shipClass === 'CL') baseTroops += 45;
-    else if (sh.shipClass === 'DD') baseTroops += 35;
-    else if (sh.shipClass === 'CV' || sh.shipClass === 'CVL') baseTroops += 30;
-    else baseTroops += 20;
-
     navalFirepower += sh.firepower;
     carrierPlanes += sn.planesAfter;
   }
 
+  // Real landing troops come from the embarked Army Division(s) aboard surviving LST ships
+  const embarkedHp = getEmbarkedDivisionHp(state, battle.attackerFleetId);
   const armyShare = 100 - (state.factions[battle.attackerFaction]?.navyBudgetShare ?? 50);
   const armyMult = 0.85 + (armyShare / 100) * 0.35;
   const admMult = atkAdm ? 1 + atkAdm.command / 250 : 1;
-  const attackerTroops = Math.max(120, Math.min(950, Math.round(baseTroops * armyMult * admMult)));
+  const attackerTroops = Math.max(50, Math.round(embarkedHp * armyMult * admMult));
 
-  const defenderTroops = Math.max(0, base.garrison - battle.garrisonDamageDealt);
+  const defDivisionHp = getBaseDivisionDefenseHp(state, base.id);
+  const defenderTroops = Math.max(0, defDivisionHp - battle.garrisonDamageDealt);
   const maxFortHp = Math.max(100, base.fortLevel * 100);
   const fortHp = Math.max(0, maxFortHp - Math.round(battle.baseDamageDealt * 0.3));
 
@@ -774,9 +713,10 @@ export function advanceBattlePhase(
             ? Math.round(bombardPower * 0.55 + next.attackerShips.filter((s) => !s.sunk).length * 16)
             : Math.round(bombardPower * 0.45);
         // For INVADE without defending fleet, leave surviving defenders for the dedicated LAND phase
+        const defDivHp = getBaseDivisionDefenseHp(state, base.id);
         const garrisonDmg =
-          atkFleet.mission === 'INVADE' && !defFleetAlive && base.garrison > 40
-            ? Math.min(rawGarrisonDmg, Math.max(0, base.garrison - 40))
+          atkFleet.mission === 'INVADE' && !defFleetAlive && defDivHp > 40
+            ? Math.min(rawGarrisonDmg, Math.max(0, defDivHp - 40))
             : rawGarrisonDmg;
         next.baseDamageDealt += bombardPower;
         next.garrisonDamageDealt += garrisonDmg;
@@ -977,9 +917,15 @@ export function canEnterLandPhase(state: GameState, battle: BattleState): boolea
   const base = state.bases[battle.baseId];
   const atkFleet = battle.attackerFleetId ? state.fleets[battle.attackerFleetId] : null;
   if (!base || !atkFleet) return false;
+  const hasSurvivingTransport = battle.attackerShips.some(
+    (s) => !s.sunk && s.hp > 0 && s.shipClass === 'AO'
+  );
+  const hasEmbarkedDivision = getEmbarkedDivisionHp(state, battle.attackerFleetId) > 0;
   return (
     base.faction === battle.defenderFaction &&
-    atkFleet.mission === 'INVADE' &&
+    (atkFleet.mission === 'INVADE' || atkFleet.mission === 'BOMBARD') &&
+    hasSurvivingTransport &&
+    hasEmbarkedDivision &&
     battle.attackerShips.some((s) => !s.sunk) &&
     !battle.defenderShips.some((s) => !s.sunk)
   );
@@ -1057,11 +1003,34 @@ export function applyBattleResult(state: GameState): GameState {
     syncSnapshots(battle.defenderShips, battle.defenderFleetId);
   }
 
-  // Apply base damage or capture
+  // Apply base damage or capture (using defending divisions instead of legacy garrison)
+  const regiments = { ...(state.regiments ?? {}) };
+  const divisions = { ...(state.divisions ?? {}) };
+
   if (battle.baseId && bases[battle.baseId]) {
     const b = { ...bases[battle.baseId] };
     const lb = battle.landBattle;
-    b.garrison = Math.max(0, b.garrison - battle.garrisonDamageDealt);
+
+    // Distribute ground/bombardment casualties to defending divisions stationed at this base
+    const defendingRegs = Object.values(divisions)
+      .filter((d) => d.baseId === b.id && d.faction === b.faction)
+      .flatMap((d) => d.regimentIds)
+      .map((id) => regiments[id])
+      .filter((r) => Boolean(r && r.status === 'ACTIVE'));
+
+    if (defendingRegs.length > 0 && battle.garrisonDamageDealt > 0) {
+      const dmgPerReg = Math.max(1, Math.round(battle.garrisonDamageDealt / defendingRegs.length));
+      for (const r of defendingRegs) {
+        const nextHp = battle.baseCaptured ? 0 : Math.max(0, r.hp - dmgPerReg);
+        regiments[r.id] = {
+          ...r,
+          hp: nextHp,
+          org: battle.baseCaptured ? 0 : Math.max(0, r.org - Math.round(dmgPerReg * 0.8)),
+          status: nextHp <= 0 ? 'DESTROYED' : 'ACTIVE',
+        };
+      }
+    }
+
     if (battle.baseDamageDealt > 120) {
       b.landFighters = Math.max(0, b.landFighters - Math.round(battle.baseDamageDealt / 25));
       b.landBombers = Math.max(0, b.landBombers - Math.round(battle.baseDamageDealt / 30));
@@ -1070,32 +1039,88 @@ export function applyBattleResult(state: GameState): GameState {
       b.fortLevel = Math.max(1, b.fortLevel - 1);
     }
 
-    // Apply overland origin base losses & supply cost
-    if (battle.attackerBaseId && bases[battle.attackerBaseId] && lb) {
-      const origin = { ...bases[battle.attackerBaseId] };
-      const lostTroops = Math.max(0, lb.attackerMaxTroops - lb.attackerTroops);
-      origin.garrison = Math.max(30, origin.garrison - lostTroops);
-      origin.ammo = Math.max(0, origin.ammo - Math.min(origin.ammo, 250));
-      origin.fuel = Math.max(0, origin.fuel - Math.min(origin.fuel, 150));
+    // Handle embarked attacking divisions (casualties, transport loss, and disembarkation on capture)
+    const atkFleetAfter = battle.attackerFleetId ? fleets[battle.attackerFleetId] : null;
+    const survivingTransportCount = atkFleetAfter
+      ? atkFleetAfter.shipIds.filter((sid) => ships[sid]?.status === 'ACTIVE' && ships[sid]?.shipClass === 'AO').length
+      : 0;
+    const embarkedIds = atkFleetAfter?.embarkedDivisionIds ?? [];
 
-      if (battle.baseCaptured) {
-        const occupyForce = Math.max(
-          80,
-          Math.min(b.maxGarrison, Math.round(lb.attackerTroops * 0.6))
-        );
-        const transferFromOrigin = Math.min(occupyForce, Math.max(0, origin.garrison - 50));
-        origin.garrison = Math.max(50, origin.garrison - transferFromOrigin);
-        b.faction = battle.attackerFaction;
-        b.garrison = Math.max(80, transferFromOrigin);
+    if (embarkedIds.length > 0 && lb) {
+      const lossRatio = lb.attackerMaxTroops > 0
+        ? Math.max(0, Math.min(1, (lb.attackerMaxTroops - lb.attackerTroops) / lb.attackerMaxTroops))
+        : 0;
+      for (const divId of embarkedIds) {
+        const d = divisions[divId];
+        if (!d) continue;
+        for (const rid of d.regimentIds) {
+          const r = regiments[rid];
+          if (!r || r.status !== 'ACTIVE') continue;
+          const nextHp = Math.max(0, Math.round(r.hp * (1 - lossRatio)));
+          regiments[rid] = {
+            ...r,
+            hp: nextHp,
+            org: Math.max(0, Math.round(r.org * (1 - lossRatio * 0.8))),
+            status: nextHp <= 0 ? 'DESTROYED' : 'ACTIVE',
+          };
+        }
       }
-      bases[origin.id] = origin;
-    } else if (battle.baseCaptured) {
+    }
+
+    // If all Transport Ships (AO) were sunk at sea before landing, embarked divisions are lost
+    if (embarkedIds.length > 0 && survivingTransportCount === 0 && !battle.baseCaptured && atkFleetAfter) {
+      for (const divId of embarkedIds) {
+        const d = divisions[divId];
+        if (!d) continue;
+        for (const rid of d.regimentIds) {
+          if (regiments[rid]) {
+            regiments[rid] = { ...regiments[rid], hp: 0, org: 0, status: 'DESTROYED', baseId: null };
+          }
+        }
+        divisions[divId] = { ...d, embarkedFleetId: null, baseId: null };
+      }
+      fleets[atkFleetAfter.id] = { ...atkFleetAfter, embarkedDivisionIds: [] };
+    }
+
+    const canCapture =
+      battle.baseCaptured &&
+      (!battle.attackerFleetId ||
+        (survivingTransportCount > 0 && embarkedIds.length > 0) ||
+        battle.landBattle === null);
+
+    if (canCapture) {
       b.faction = battle.attackerFaction;
-      b.garrison = lb
-        ? Math.max(120, Math.min(b.maxGarrison, lb.attackerTroops))
-        : Math.round(b.maxGarrison * 0.45);
-      // Dock attacker fleet if still alive
-      if (battle.attackerFleetId && fleets[battle.attackerFleetId]) {
+      // Disembark surviving embarked divisions onto the newly captured base!
+      if (atkFleetAfter && embarkedIds.length > 0) {
+        for (const divId of embarkedIds) {
+          const d = divisions[divId];
+          if (!d) continue;
+          divisions[divId] = {
+            ...d,
+            baseId: b.id,
+            originBaseId: b.id,
+            embarkedFleetId: null,
+            mission: 'IDLE',
+          };
+          for (const rid of d.regimentIds) {
+            if (regiments[rid] && regiments[rid].status === 'ACTIVE') {
+              regiments[rid] = { ...regiments[rid], baseId: b.id };
+            }
+          }
+        }
+        fleets[atkFleetAfter.id] = {
+          ...atkFleetAfter,
+          embarkedDivisionIds: [],
+          baseId: b.id,
+          originBaseId: b.id,
+          targetBaseId: null,
+          route: [],
+          mission: 'IDLE',
+          x: b.x,
+          y: b.y,
+          progress: 0,
+        };
+      } else if (battle.attackerFleetId && fleets[battle.attackerFleetId]) {
         fleets[battle.attackerFleetId] = {
           ...fleets[battle.attackerFleetId],
           baseId: b.id,
@@ -1148,6 +1173,8 @@ export function applyBattleResult(state: GameState): GameState {
     ...state,
     ships,
     fleets,
+    regiments,
+    divisions,
     bases,
     admirals,
     factions,

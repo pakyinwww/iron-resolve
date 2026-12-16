@@ -1,6 +1,7 @@
 import i18n from '../i18n';
 import { getBaseName } from '../i18n/helpers';
 import { CouncilState, FACTION_META, GameState, isHostile, Resources } from '../types/game';
+import { syncFactionResourceTotals } from './economy';
 
 export function createCouncilSession(state: GameState): CouncilState {
   const faction = state.playerFaction;
@@ -164,43 +165,55 @@ export function finalizeCouncil(
       }
     : fState.currentOperation;
 
-  // Replenish HQ fuel & ammo, and reinforce garrisons across friendly bases proportional to Army share
+  // Replenish HQ fuel & ammo, and reinforce ammo at friendly bases proportional to Army share
   const hqId = FACTION_META[faction].hqBaseId;
   const bases = { ...state.bases };
-  const garrisonBonus = Math.round(armyRatio * 140);
+  const armyAmmoBonus = Math.round(armyRatio * 300);
   for (const b of Object.values(bases)) {
     if (b.faction === faction) {
       bases[b.id] = {
         ...b,
-        garrison: Math.min(b.maxGarrison, b.garrison + garrisonBonus),
+        ammo: Math.min(b.maxAmmo, b.ammo + armyAmmoBonus),
       };
     }
   }
-  if (bases[hqId]) {
-    bases[hqId] = {
-      ...bases[hqId],
-      fuel: Math.min(bases[hqId].maxFuel, bases[hqId].fuel + Math.round(granted.oil * 0.6)),
-      ammo: Math.min(bases[hqId].maxAmmo, bases[hqId].ammo + Math.round(granted.steel * 0.45)),
+  const deliveryBase =
+    (bases[hqId]?.faction === faction ? bases[hqId] : null) ??
+    Object.values(bases).find((b) => b.faction === faction) ??
+    null;
+
+  if (deliveryBase) {
+    const stock = deliveryBase.stockpile ?? { steel: 0, oil: 0, aluminum: 0 };
+    const cap = deliveryBase.maxStockpile ?? { steel: 99999, oil: 99999, aluminum: 99999 };
+    bases[deliveryBase.id] = {
+      ...deliveryBase,
+      fuel: Math.min(deliveryBase.maxFuel, deliveryBase.fuel + Math.round(granted.oil * 0.6)),
+      ammo: Math.min(deliveryBase.maxAmmo, deliveryBase.ammo + Math.round(granted.steel * 0.45)),
+      stockpile: {
+        steel: Math.min(cap.steel, stock.steel + granted.steel),
+        oil: Math.min(cap.oil, stock.oil + granted.oil),
+        aluminum: Math.min(cap.aluminum, stock.aluminum + granted.aluminum),
+      },
     };
   }
+
+  const updatedFactions = {
+    ...state.factions,
+    [faction]: {
+      ...fState,
+      navyBudgetShare: state.council.navyShare,
+      resources: {
+        ...fState.resources,
+        funds: fState.resources.funds + granted.funds,
+      },
+      currentOperation: newOp,
+    },
+  };
 
   return {
     ...state,
     bases,
-    factions: {
-      ...state.factions,
-      [faction]: {
-        ...fState,
-        navyBudgetShare: state.council.navyShare,
-        resources: {
-          funds: fState.resources.funds + granted.funds,
-          steel: fState.resources.steel + granted.steel,
-          oil: fState.resources.oil + granted.oil,
-          aluminum: fState.resources.aluminum + granted.aluminum,
-        },
-        currentOperation: newOp,
-      },
-    },
+    factions: syncFactionResourceTotals(updatedFactions, bases),
     council: null,
   };
 }

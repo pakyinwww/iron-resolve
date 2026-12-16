@@ -767,10 +767,27 @@ export function drawBases(
       ctx.fill();
     }
 
-    // Main enamel medallion
+    // Main enamel medallion (Circle for Port, Rounded Square for Inland City, Diamond for Strongpoint)
+    const isInlandCity = base.baseType === 'INLAND_CITY';
+    const isStrongpoint = base.baseType === 'STRONGPOINT';
+    const traceBaseShape = () => {
+      if (isInlandCity) {
+        traceRoundedRect(ctx, base.x - radius, base.y - radius, radius * 2, radius * 2, 3);
+      } else if (isStrongpoint) {
+        ctx.beginPath();
+        ctx.moveTo(base.x, base.y - radius * 1.15);
+        ctx.lineTo(base.x + radius * 1.15, base.y);
+        ctx.lineTo(base.x, base.y + radius * 1.15);
+        ctx.lineTo(base.x - radius * 1.15, base.y);
+        ctx.closePath();
+      } else {
+        ctx.beginPath();
+        ctx.arc(base.x, base.y, radius, 0, Math.PI * 2);
+      }
+    };
+
     ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(base.x, base.y, radius, 0, Math.PI * 2);
+    traceBaseShape();
     ctx.fill();
     ctx.restore();
 
@@ -785,24 +802,30 @@ export function drawBases(
     sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0)');
     sheen.addColorStop(1, 'rgba(0, 0, 0, 0.25)');
     ctx.fillStyle = sheen;
-    ctx.beginPath();
-    ctx.arc(base.x, base.y, radius, 0, Math.PI * 2);
+    traceBaseShape();
     ctx.fill();
 
     // Brass rim
-    ctx.strokeStyle = base.isHQ ? '#f8e6b4' : '#e8d8b5';
+    ctx.strokeStyle = base.isHQ ? '#f8e6b4' : isInlandCity ? '#f0d492' : '#e8d8b5';
     ctx.lineWidth = base.isHQ ? 2.2 : 1.7;
-    ctx.beginPath();
-    ctx.arc(base.x, base.y, radius, 0, Math.PI * 2);
+    traceBaseShape();
     ctx.stroke();
 
-    // Inner emblem (Star for HQ, Anchor dot for major port)
+    // Inner emblem (Star for HQ, Square for Inland City, Diamond dot for Strongpoint, Anchor dot for major port)
     if (base.isHQ) {
       ctx.fillStyle = '#fde07e';
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('★', base.x, base.y + 0.5);
+    } else if (isInlandCity) {
+      ctx.fillStyle = 'rgba(255, 248, 228, 0.9)';
+      ctx.fillRect(base.x - 3, base.y - 3, 6, 6);
+    } else if (isStrongpoint) {
+      ctx.fillStyle = 'rgba(255, 248, 228, 0.85)';
+      ctx.beginPath();
+      ctx.arc(base.x, base.y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
     } else if (base.portLevel >= 4) {
       ctx.fillStyle = 'rgba(255, 248, 228, 0.85)';
       ctx.beginPath();
@@ -823,6 +846,31 @@ export function drawBases(
       ctx.fillStyle = fuelPct < 0.25 ? '#e74c3c' : '#e5b858';
       traceRoundedRect(ctx, bx, by, Math.max(2, barW * fuelPct), barH, 1.5);
       ctx.fill();
+
+      const st = base.stockpile;
+      const cap = base.maxStockpile;
+      if (
+        st &&
+        cap &&
+        (st.steel >= cap.steel || st.oil >= cap.oil || st.aluminum >= cap.aluminum)
+      ) {
+        const pulse = 0.75 + 0.25 * Math.sin(timeSec * 4.5);
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#d97706';
+        ctx.strokeStyle = '#fff3d1';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(base.x - radius - 3, base.y - radius + 1, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', base.x - radius - 3, base.y - radius + 1.5);
+        ctx.restore();
+      }
     }
 
     // Refined Rounded Label Plate with Faction Accent Bar

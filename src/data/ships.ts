@@ -916,5 +916,5 @@ export const SHIP_CLASS_LABEL: Record<Ship['shipClass'], string> = {
   CL: '輕巡洋艦',
   DD: '驅逐艦',
   SS: '潛艦',
-  AO: '補給艦',
+  AO: '運輸艦',
 };

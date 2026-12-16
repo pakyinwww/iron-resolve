@@ -76,4 +76,31 @@ describe('land transport', () => {
     expect(sent.factions.RN.resources).toEqual(original);
     expect(port.fuel).toBe(fuel);
   });
+
+  it('supports railway upgrades that accelerate travel and overland Dijkstra routing across inland cities', async () => {
+    const { findLandRoute, getEffectiveLineDays, getRailUpgradeCost, LAND_LINES } = await import('../landTransport');
+    const initial = createInitialGameState('tora_1941', 'USN');
+    useGameStore.setState(initial);
+
+    // Pathfinding from San Francisco -> Denver -> Chicago -> New York
+    const route = findLandRoute(initial.bases, 'san_francisco', 'new_york', 'USN', initial.landLineStates);
+    expect(route).toEqual(['san_francisco', 'denver', 'chicago', 'new_york']);
+
+    // Upgrade railway on sf_denver (PLATEAU, initial Lv.1 -> Lv.2)
+    const line = LAND_LINES.find((l) => l.id === 'sf_denver')!;
+    const daysBefore = getEffectiveLineDays(line, 1);
+    const cost = getRailUpgradeCost(line, 1)!;
+    expect(cost.nextLevel).toBe(2);
+
+    useGameStore.getState().upgradeLandLineRail('sf_denver');
+    let st: ReturnType<typeof createInitialGameState> = useGameStore.getState();
+    expect(st.landLineStates.sf_denver.upgradingDaysLeft).toBe(cost.buildDays);
+
+    for (let i = 0; i < cost.buildDays; i++) {
+      st = advanceOneDay(st);
+    }
+    expect(st.landLineStates.sf_denver.railLevel).toBe(2);
+    expect(st.landLineStates.sf_denver.upgradingDaysLeft).toBe(0);
+    expect(getEffectiveLineDays(line, 2)).toBeLessThan(daysBefore);
+  });
 });

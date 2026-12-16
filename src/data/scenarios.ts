@@ -3,18 +3,25 @@ import { getBaseName, getFactionName, getScenarioTitle } from '../i18n/helpers';
 import {
   Admiral,
   ALL_FACTIONS,
+  ArmyDivision,
   Base,
   Faction,
   FACTION_META,
   FactionState,
   Fleet,
   GameState,
+  Regiment,
+  RegimentType,
   ScenarioDefinition,
   Ship,
 } from '../types/game';
 import { ADMIRAL_TEMPLATES } from './admirals';
 import { BASE_TEMPLATES } from './bases';
+import { createRegiment } from './regiments';
 import { createShipFromBlueprint } from './ships';
+import { getDivisionStats } from '../engine/army';
+import { hydrateBaseEconomy, syncFactionResourceTotals } from '../engine/economy';
+import { createInitialLandLineStates } from '../engine/landTransport';
 
 export const SCENARIOS: ScenarioDefinition[] = [
   {
@@ -77,13 +84,19 @@ export function createInitialGameState(
 ): GameState {
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
 
+  const isMidway = scenarioId === 'midway_1942';
+  const isAlt = scenarioId === 'iron_ocean_1943';
+
   const bases: Record<string, Base> = {};
   for (const tpl of BASE_TEMPLATES) {
-    bases[tpl.id] = {
-      ...tpl,
-      dailyOutput: { ...tpl.dailyOutput },
-      neighbors: [...tpl.neighbors],
-    };
+    bases[tpl.id] = hydrateBaseEconomy(
+      {
+        ...tpl,
+        dailyOutput: { ...tpl.dailyOutput },
+        neighbors: [...tpl.neighbors],
+      },
+      isAlt
+    );
   }
 
   if (scenarioId === 'midway_1942' || scenarioId === 'iron_ocean_1943') {
@@ -150,8 +163,6 @@ export function createInitialGameState(
     }
   };
 
-  const isAlt = scenarioId === 'iron_ocean_1943';
-  const isMidway = scenarioId === 'midway_1942';
 
   // ================= IJN FLEETS =================
   addFleet(
@@ -463,6 +474,89 @@ export function createInitialGameState(
     };
   }
 
+  const syncedFactions = syncFactionResourceTotals(factions, bases);
+
+  // Seed initial Army Divisions & Regiments across inland cities & key fronts
+  const regiments: Record<string, Regiment> = {};
+  const divisions: Record<string, ArmyDivision> = {};
+  const addDivision = (
+    id: string,
+    name: string,
+    faction: Faction,
+    baseId: string,
+    regTypes: RegimentType[]
+  ) => {
+    const regIds: string[] = [];
+    for (const type of regTypes) {
+      const reg = createRegiment(type, faction, { baseId, divisionId: id });
+      regiments[reg.id] = reg;
+      regIds.push(reg.id);
+    }
+    const div: ArmyDivision = {
+      id,
+      name,
+      faction,
+      regimentIds: regIds,
+      mission: 'IDLE',
+      baseId,
+      originBaseId: baseId,
+      targetBaseId: null,
+      activeLineId: null,
+      legDaysTotal: 0,
+      legDaysRemaining: 0,
+      route: [],
+      fuel: 400,
+      maxFuel: 400,
+      ammo: 400,
+      maxAmmo: 400,
+    };
+    const stats = getDivisionStats(div, regiments);
+    div.maxFuel = stats.maxFuel;
+    div.fuel = stats.maxFuel;
+    div.maxAmmo = stats.maxAmmo;
+    div.ammo = stats.maxAmmo;
+    divisions[id] = div;
+  };
+
+  addDivision('kms_div1', '第1裝甲師團', 'KMS', 'berlin', ['ARMOR', 'ARMOR', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
+  addDivision('kms_div2', '東線後勤運輸隊', 'KMS', 'warsaw', ['TRUCK', 'TRUCK', 'INFANTRY']);
+  addDivision('kms_gar_tripoli', '非洲軍團守備師', 'KMS', 'tripoli', ['INFANTRY', 'ARMOR']);
+  addDivision('ussr_div1', '近衛第1機械化師團', 'USSR', 'moscow', ['ARMOR', 'INFANTRY', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
+  addDivision('ussr_div2', '高加索油料運輸隊', 'USSR', 'baku', ['TRUCK', 'TRUCK', 'INFANTRY']);
+  addDivision('ussr_gar_smolensk', '斯摩棱斯克守備師', 'USSR', 'smolensk', ['INFANTRY', 'INFANTRY']);
+  addDivision('ussr_gar_murmansk', '北極圈守備師', 'USSR', 'murmansk', ['INFANTRY', 'ARTILLERY']);
+  addDivision('ijn_div1', '關東軍第1師團', 'IJN', 'mukden', ['INFANTRY', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
+  addDivision('ijn_div2', '本州鐵道輜重隊', 'IJN', 'yokosuka', ['TRUCK', 'TRUCK']);
+  addDivision('ijn_gar_kure', '本土近衛師團', 'IJN', 'kure', ['INFANTRY', 'INFANTRY']);
+  addDivision('ijn_gar_harbin', '北滿守備師團', 'IJN', 'harbin', ['INFANTRY']);
+  addDivision('usn_div1', '第1裝甲師', 'USN', 'chicago', ['ARMOR', 'ARMOR', 'INFANTRY', 'TRUCK']);
+  addDivision('usn_div2', '大陸幹線運輸團', 'USN', 'denver', ['TRUCK', 'TRUCK']);
+  addDivision('usn_gar_pearl', '夏威夷守備師', 'USN', 'pearl_harbor', ['INFANTRY', 'ARTILLERY']);
+  addDivision('rn_div1', '第8軍團主力師', 'RN', 'cairo', ['ARMOR', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
+  addDivision('rn_gar_alamein', '阿拉曼守備旅', 'RN', 'el_alamein', ['INFANTRY', 'INFANTRY']);
+  addDivision('rn_gar_singapore', '馬來亞守備師', 'RN', 'singapore', ['INFANTRY']);
+
+  // Attach 1 starter Transport Ship (AO) to each faction's primary task force (can carry cargo OR 1 division)
+  const starterTransportMap: Array<[string, string, string]> = [
+    ['ijn_f1', 'ijn_ao', '第一號運輸艦'],
+    ['kms_f1', 'kms_ao', '阿爾特馬克運輸艦'],
+    ['usn_f1', 'usn_ao', '西馬龍運輸艦'],
+    ['rn_f1', 'rn_ao', 'HMS Wave Transport'],
+    ['ussr_f1', 'ussr_tanker', '莫斯科運輸艦'],
+  ];
+  for (const [fleetId, bpId, shipName] of starterTransportMap) {
+    const fl = fleets[fleetId];
+    if (!fl) continue;
+    const tr = createShipFromBlueprint(bpId, shipName, {
+      fleetId: fl.id,
+      baseId: fl.baseId,
+      exp: 35,
+    });
+    ships[tr.id] = tr;
+    fl.shipIds.push(tr.id);
+    fl.embarkedDivisionIds = [];
+  }
+
   const dateStr = formatGameDate(scenario.startDate, 1);
   const firstPlayerFleet = Object.values(fleets).find((f) => f.faction === playerFaction);
 
@@ -474,11 +568,14 @@ export function createInitialGameState(
     startDate: { ...scenario.startDate },
     speed: 0,
     weatherGlobal: 'CALM',
-    factions,
+    factions: syncedFactions,
     bases,
     landShipments: [],
+    landLineStates: createInitialLandLineStates(),
     ships,
     fleets,
+    regiments,
+    divisions,
     admirals,
     telegrams: [
       {

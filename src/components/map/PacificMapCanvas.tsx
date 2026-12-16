@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Compass, Crosshair, Globe, Minus, Plus, RotateCcw, TrainFront } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { isPointOnLand } from './coastTiles';
-import { drawLandRoutes } from './landRoutes';
+import { drawArmyDivisions, drawLandRoutes } from './landRoutes';
 import { WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
 import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
@@ -58,6 +58,9 @@ export const PacificMapCanvas: React.FC = () => {
   const [showBorders, setShowBorders] = useState(false);
   const [borders, setBorders] = useState<Path2D | null>(null);
   const landShipments = useGameStore(s => s.landShipments);
+  const landLineStates = useGameStore(s => s.landLineStates);
+  const divisions = useGameStore(s => s.divisions);
+  const regiments = useGameStore(s => s.regiments);
   const dayCount = useGameStore(s => s.dayCount);
   useEffect(() => {
     if (!showBorders || borders) return;
@@ -87,7 +90,7 @@ export const PacificMapCanvas: React.FC = () => {
 
   // Store latest render inputs in a ref so the 60fps animation loop stays stable
   const renderStateRef = useRef({
-    showLand, showBorders, borders, landShipments, dayCount,
+    showLand, showBorders, borders, landShipments, landLineStates, divisions, regiments, dayCount,
     bases,
     fleets,
     ships,
@@ -101,7 +104,7 @@ export const PacificMapCanvas: React.FC = () => {
   });
 
   renderStateRef.current = {
-    showLand, showBorders, borders, landShipments, dayCount,
+    showLand, showBorders, borders, landShipments, landLineStates, divisions, regiments, dayCount,
     bases,
     fleets,
     ships,
@@ -230,6 +233,9 @@ export const PacificMapCanvas: React.FC = () => {
           scale
         );
 
+        // 4b. Army Divisions (stationed badges & marching/supplying counters)
+        drawArmyDivisions(ctx, st, st.camera.zoom);
+
         // 5. Warship Fleet Tokens & Sea Wakes
         drawFleets(
           ctx,
@@ -348,6 +354,10 @@ export const PacificMapCanvas: React.FC = () => {
         locBaseName === hit.base.englishName
           ? locBaseName
           : `${locBaseName} (${hit.base.englishName})`;
+      const baseId = hit.base.id;
+      const stationedCount = Object.values(divisions ?? {}).filter(
+        (d) => d.baseId === baseId
+      ).length;
       setHoveredInfo({
         x: e.clientX - rect.left + 14,
         y: e.clientY - rect.top - 10,
@@ -356,7 +366,7 @@ export const PacificMapCanvas: React.FC = () => {
           faction: hit.base.faction,
           fuel: hit.base.fuel,
           ammo: hit.base.ammo,
-          garrison: hit.base.garrison,
+          garrison: stationedCount,
         }),
       });
     } else {
