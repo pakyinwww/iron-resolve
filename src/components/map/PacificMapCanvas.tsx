@@ -305,11 +305,14 @@ export const PacificMapCanvas: React.FC = () => {
                 scale
               );
             } else {
+              const facSt = st.factions[tFleet.faction];
               const aInfo = getFleetAirGroupInfo(
                 tFleet,
                 st.ships,
                 techIds,
-                st.tacticalTargeting.airstrikeMode
+                st.tacticalTargeting.airstrikeMode,
+                facSt?.customAircraftModels,
+                facSt?.activeCustomAircraftIds
               );
               const modelNames = aInfo.activeBomberModels
                 .map((m) => (st.language === 'en' ? m.englishName : m.name))
@@ -440,11 +443,19 @@ export const PacificMapCanvas: React.FC = () => {
       if (tacticalTargeting.type === 'SHORE_BOMBARD' && (targetKind !== 'BASE' || portLevel <= 0)) {
         return '';
       }
-      const techIds = factions[tFleet.faction]?.completedTechIds ?? [];
+      const facSt = factions[tFleet.faction];
+      const techIds = facSt?.completedTechIds ?? [];
       const radiusPx =
         tacticalTargeting.type === 'SHELL' || tacticalTargeting.type === 'SHORE_BOMBARD'
           ? getFleetBombardRange(tFleet, ships, techIds).radiusPx
-          : getFleetAirGroupInfo(tFleet, ships, techIds, tacticalTargeting.airstrikeMode).radiusPx;
+          : getFleetAirGroupInfo(
+              tFleet,
+              ships,
+              techIds,
+              tacticalTargeting.airstrikeMode,
+              facSt?.customAircraftModels,
+              facSt?.activeCustomAircraftIds
+            ).radiusPx;
       const inRange = isTargetInRange(tFleet.x, tFleet.y, tx, ty, radiusPx);
       if (inRange) {
         if (tacticalTargeting.type === 'SHELL') return ` · ${t('tactical.hoverInRangeShell')}`;
@@ -646,13 +657,21 @@ export const PacificMapCanvas: React.FC = () => {
       {tacticalTargeting && (() => {
         const tFleet = fleets[tacticalTargeting.fleetId];
         if (!tFleet) return null;
-        const techIds = factions[tFleet.faction]?.completedTechIds ?? [];
+        const facSt = factions[tFleet.faction];
+        const techIds = facSt?.completedTechIds ?? [];
         const isShell = tacticalTargeting.type === 'SHELL';
         const isShoreBombard = tacticalTargeting.type === 'SHORE_BOMBARD';
         const isGunnery = isShell || isShoreBombard;
         const bInfo = isGunnery ? getFleetBombardRange(tFleet, ships, techIds) : null;
         const aInfo = !isGunnery
-          ? getFleetAirGroupInfo(tFleet, ships, techIds, tacticalTargeting.airstrikeMode)
+          ? getFleetAirGroupInfo(
+              tFleet,
+              ships,
+              techIds,
+              tacticalTargeting.airstrikeMode,
+              facSt?.customAircraftModels,
+              facSt?.activeCustomAircraftIds
+            )
           : null;
         return (
           <div className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-3 rounded-md border border-[#f59e0b]/80 bg-[#0c1b2e]/95 px-4 py-2 text-xs text-[#f3e6c8] shadow-2xl backdrop-blur-md">

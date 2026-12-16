@@ -866,8 +866,10 @@ export const SHIP_BLUEPRINTS: ShipBlueprint[] = [
   },
 ];
 
-export function getBlueprint(id: string): ShipBlueprint {
-  const bp = SHIP_BLUEPRINTS.find((b) => b.id === id);
+export function getBlueprint(id: string, customBlueprints?: ShipBlueprint[]): ShipBlueprint {
+  const bp =
+    SHIP_BLUEPRINTS.find((b) => b.id === id) ??
+    customBlueprints?.find((b) => b.id === id);
   if (!bp) {
     throw new Error(`Unknown ship blueprint: ${id}`);
   }
@@ -877,7 +879,7 @@ export function getBlueprint(id: string): ShipBlueprint {
 let shipCounter = 1;
 
 export function createShipFromBlueprint(
-  blueprintId: string,
+  blueprintOrId: string | ShipBlueprint,
   customName: string,
   opts?: {
     id?: string;
@@ -886,16 +888,20 @@ export function createShipFromBlueprint(
     status?: Ship['status'];
     daysRemaining?: number;
     exp?: number;
+    customBlueprints?: ShipBlueprint[];
   }
 ): Ship {
-  const bp = getBlueprint(blueprintId);
+  const bp =
+    typeof blueprintOrId === 'string'
+      ? getBlueprint(blueprintOrId, opts?.customBlueprints)
+      : blueprintOrId;
   const fighters = Math.floor(bp.airCapacity * 0.42);
   const diveBombers = Math.floor(bp.airCapacity * 0.32);
   const torpedoBombers = Math.max(0, bp.airCapacity - fighters - diveBombers);
   const seaplaneCap = bp.seaplaneCapacity ?? 0;
 
   return {
-    id: opts?.id ?? `ship_${blueprintId}_${shipCounter++}`,
+    id: opts?.id ?? `ship_${bp.id}_${shipCounter++}`,
     blueprintId: bp.id,
     name: customName,
     className: bp.className,

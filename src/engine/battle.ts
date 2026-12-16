@@ -32,6 +32,14 @@ export interface TechBonusSummary {
   aa: number;
   firepower: number;
   torpedo: number;
+  command: number;
+  intel: number;
+  ambush: number;
+  groundAttack: number;
+  groundArmor: number;
+  productionCost: number;
+  buildSpeed: number;
+  economyOutput: number;
 }
 
 export function getFactionTechBonuses(completedTechIds: string[]): TechBonusSummary {
@@ -42,6 +50,14 @@ export function getFactionTechBonuses(completedTechIds: string[]): TechBonusSumm
     aa: 0,
     firepower: 0,
     torpedo: 0,
+    command: 0,
+    intel: 0,
+    ambush: 0,
+    groundAttack: 0,
+    groundArmor: 0,
+    productionCost: 0,
+    buildSpeed: 0,
+    economyOutput: 0,
   };
   for (const techId of completedTechIds) {
     const node = TECH_TREE.find((t) => t.id === techId);
@@ -52,6 +68,14 @@ export function getFactionTechBonuses(completedTechIds: string[]): TechBonusSumm
     sum.aa += node.bonuses.aa ?? 0;
     sum.firepower += node.bonuses.firepower ?? 0;
     sum.torpedo += node.bonuses.torpedo ?? 0;
+    sum.command += node.bonuses.command ?? 0;
+    sum.intel += node.bonuses.intel ?? 0;
+    sum.ambush += node.bonuses.ambush ?? 0;
+    sum.groundAttack += node.bonuses.groundAttack ?? 0;
+    sum.groundArmor += node.bonuses.groundArmor ?? 0;
+    sum.productionCost += node.bonuses.productionCost ?? 0;
+    sum.buildSpeed += node.bonuses.buildSpeed ?? 0;
+    sum.economyOutput += node.bonuses.economyOutput ?? 0;
   }
   return sum;
 }
@@ -105,7 +129,7 @@ function calcFleetRecon(
   if (base) {
     score += base.airfieldLevel * 10;
   }
-  score = Math.round(score * (1 + tech.recon / 100));
+  score = Math.round(score * (1 + (tech.recon + tech.intel * 0.4) / 100));
   return score;
 }
 
@@ -454,8 +478,8 @@ export function advanceBattlePhase(
         aaTotal += supportBase.fortLevel * 28;
       }
       const airMult =
-        (1 + tech.airAttack / 100) * (adm ? 0.85 + adm.air / 200 : 1);
-      const aaMult = 1 + tech.aa / 100;
+        (1 + (tech.airAttack + tech.command * 0.25) / 100) * (adm ? 0.85 + adm.air / 200 : 1);
+      const aaMult = 1 + (tech.aa + tech.command * 0.2) / 100;
       return {
         fighters,
         bombers,
@@ -664,12 +688,13 @@ export function advanceBattlePhase(
         torpPower += sh.torpedo * hpFactor * torpMult;
       }
       const admMult = adm ? 0.85 + adm.surface / 200 : 1;
+      const commsAmbushMult = 1 + tech.command * 0.004 + tech.ambush * 0.004;
       const nightGunMult = isNight ? 0.85 + tech.nightCombat / 100 : 1.0;
       const nightTorpMult = isNight ? 1.55 + tech.nightCombat / 100 : 0.7;
 
       return {
-        gun: gunPower * 1.9 * admMult * (1 + tech.firepower / 100) * nightGunMult,
-        torp: torpPower * 1.75 * admMult * (1 + tech.torpedo / 100) * nightTorpMult,
+        gun: gunPower * 1.9 * admMult * commsAmbushMult * (1 + tech.firepower / 100) * nightGunMult,
+        torp: torpPower * 1.75 * admMult * commsAmbushMult * (1 + tech.torpedo / 100) * nightTorpMult,
       };
     };
 
@@ -946,15 +971,20 @@ export function advanceBattlePhase(
     const fortDmg = Math.min(lb.fortHp, Math.max(0, rawFortDmg));
     lb.fortHp = Math.max(0, lb.fortHp - fortDmg);
 
+    const atkGroundMult = 1 + (atkTech.groundAttack + atkTech.command * 0.2) / 100;
+    const defGroundArmorMit = Math.max(0.55, 1 - defTech.groundArmor * 0.005);
+    const defGroundMult = 1 + (defTech.groundAttack + defTech.command * 0.2) / 100;
+    const atkGroundArmorMit = Math.max(0.55, 1 - atkTech.groundArmor * 0.005);
+
     const rawDefLoss = Math.round(
-      ((lb.attackerTroops * 0.36 + 38) * atkMult * armyMult * fortMitigation + supportBonus) *
+      ((lb.attackerTroops * 0.36 + 38) * atkMult * armyMult * atkGroundMult * defGroundArmorMit * fortMitigation + supportBonus) *
         varianceAtk
     );
     const defLoss = Math.min(lb.defenderTroops, Math.max(12, rawDefLoss));
     lb.defenderTroops = Math.max(0, lb.defenderTroops - defLoss);
 
     const rawAtkLoss = Math.round(
-      (lb.defenderTroops * 0.26 + lb.fortHp * 0.14 + 14) * defFireMult * varianceDef
+      (lb.defenderTroops * 0.26 + lb.fortHp * 0.14 + 14) * defFireMult * defGroundMult * atkGroundArmorMit * varianceDef
     );
     const atkLoss =
       lb.defenderTroops <= 0 && lb.fortHp <= 0

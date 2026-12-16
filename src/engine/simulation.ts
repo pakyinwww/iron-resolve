@@ -44,7 +44,7 @@ import {
   MAX_REGIMENTS_PER_DIVISION,
   stepArmyDaily,
 } from './army';
-import { advanceBattlePhase, applyBattleResult, initiateBattle } from './battle';
+import { advanceBattlePhase, applyBattleResult, getFactionTechBonuses, initiateBattle } from './battle';
 import { createCouncilSession } from './council';
 import {
   getBaseDailyFoodOutput,
@@ -142,6 +142,10 @@ export function advanceOneDay(prevState: GameState): GameState {
       resources: { ...src.resources },
       completedTechIds: [...src.completedTechIds],
       activeResearch: src.activeResearch ? { ...src.activeResearch } : null,
+      customShipBlueprints: src.customShipBlueprints ? [...src.customShipBlueprints] : [],
+      customAircraftModels: src.customAircraftModels ? [...src.customAircraftModels] : [],
+      activeCustomAircraftIds: src.activeCustomAircraftIds ? { ...src.activeCustomAircraftIds } : {},
+      customTankBlueprints: src.customTankBlueprints ? [...src.customTankBlueprints] : [],
       currentOperation: src.currentOperation ? { ...src.currentOperation } : null,
     };
   }
@@ -243,20 +247,26 @@ export function advanceOneDay(prevState: GameState): GameState {
   }
 
   // 1. Daily Resource Income & Base Local Production
+  const factionTechMap = {} as Record<Faction, ReturnType<typeof getFactionTechBonuses>>;
+  for (const fac of ALL_FACTIONS) {
+    factionTechMap[fac] = getFactionTechBonuses(factions[fac].completedTechIds);
+  }
+
   for (const base of Object.values(bases)) {
     const fState = factions[base.faction];
     const share = fState.navyBudgetShare / 100;
+    const econMult = 1 + (factionTechMap[base.faction]?.economyOutput ?? 0) / 100;
     const eff = getBaseEffectiveDailyOutput(base);
 
     // National funds accrue to central treasury
-    fState.resources.funds += Math.round(eff.funds * share);
+    fState.resources.funds += Math.round(eff.funds * share * econMult);
 
     // Physical resources (steel, oil, aluminum) stay in each base's local warehouse
     const stock = base.stockpile!;
     const cap = base.maxStockpile!;
-    stock.steel = Math.min(cap.steel, stock.steel + Math.round(eff.steel * share));
-    stock.oil = Math.min(cap.oil, stock.oil + Math.round(eff.oil * share));
-    stock.aluminum = Math.min(cap.aluminum, stock.aluminum + Math.round(eff.aluminum * share));
+    stock.steel = Math.min(cap.steel, stock.steel + Math.round(eff.steel * share * econMult));
+    stock.oil = Math.min(cap.oil, stock.oil + Math.round(eff.oil * share * econMult));
+    stock.aluminum = Math.min(cap.aluminum, stock.aluminum + Math.round(eff.aluminum * share * econMult));
 
     // Local fuel/ammo trickle at HQ, Oil Hubs, and industrial factories
     if (base.isHQ || eff.oil >= 120) {

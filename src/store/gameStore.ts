@@ -19,9 +19,11 @@ import {
 import { WORLD_MAP_H, WORLD_MAP_W } from '../data/landmasses';
 import { createInitialGameState, formatGameDate } from '../data/scenarios';
 import { createShipFromBlueprint, getBlueprint } from '../data/ships';
-import { createRegiment, REGIMENT_SPECS } from '../data/regiments';
+import { createRegiment, createRegimentFromTankBlueprint, REGIMENT_SPECS } from '../data/regiments';
 import { TECH_TREE } from '../data/tech';
 import {
+  AircraftModel,
+  AircraftRole,
   AirstrikeMode,
   ArmyDivision,
   BaseFacilityKey,
@@ -33,12 +35,22 @@ import {
   GameState,
   LandTactic,
   RegimentType,
+  ShipBlueprint,
   StandingOrder,
   StrikeVisualEffect,
   TacticalOrderType,
   TacticalStance,
   TacticalTargetingState,
+  TankBlueprint,
 } from '../types/game';
+import {
+  AircraftDesignInput,
+  previewAircraftDesign,
+  previewShipDesign,
+  previewTankDesign,
+  ShipDesignInput,
+  TankDesignInput,
+} from '../engine/designer';
 import {
   findConnectingLine,
   getDivisionLegDays,
@@ -63,6 +75,7 @@ import {
 import {
   advanceBattlePhase,
   applyBattleResult,
+  getFactionTechBonuses,
 } from '../engine/battle';
 import {
   createCouncilSession,
@@ -119,9 +132,17 @@ interface GameActions {
   transferShipToFleet: (shipId: string, targetFleetId: string | null) => void;
   repairShip: (shipId: string) => void;
 
-  // Shipyard & Tech
+  // Shipyard & Tech & Weapon Designer
   buildShip: (blueprintId: string, customName: string, baseId: string) => void;
   startResearch: (techId: string) => void;
+  designShip: (input: ShipDesignInput) => ShipBlueprint | null;
+  deleteCustomShipBlueprint: (blueprintId: string) => void;
+  designAircraft: (input: AircraftDesignInput) => AircraftModel | null;
+  setActiveCustomAircraft: (role: AircraftRole, modelId: string | null) => void;
+  deleteCustomAircraftModel: (modelId: string) => void;
+  designTank: (input: TankDesignInput) => TankBlueprint | null;
+  deleteCustomTankBlueprint: (blueprintId: string) => void;
+  buildCustomTankRegiment: (blueprintId: string, baseId: string) => void;
 
   // Base & Army actions
   upgradeBaseFacility: (
@@ -669,30 +690,39 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
 
   buildShip: (blueprintId, customName, baseId) => {
     const state = get();
-    const bp = getBlueprint(blueprintId);
     const fState = state.factions[state.playerFaction];
+    const bp = getBlueprint(blueprintId, fState.customShipBlueprints);
     const base = state.bases[baseId];
     if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
     if (base.portLevel < getRequiredPortLevel(bp.shipClass)) return;
     if ((base.industryLevel ?? 1) < getRequiredIndustryLevelForShip(bp.shipClass)) return;
 
+    const tech = getFactionTechBonuses(fState.completedTechIds);
+    const costMult = Math.max(0.5, 1 - tech.productionCost / 100);
+    const daysMult = Math.max(0.5, 1 - tech.buildSpeed / 100);
+    const reqFunds = Math.round(bp.buildCost.funds * costMult);
+    const reqSteel = Math.round(bp.buildCost.steel * costMult);
+    const reqOil = Math.round(bp.buildCost.oil * costMult);
+    const reqAlum = Math.round(bp.buildCost.aluminum * costMult);
+    const reqDays = Math.max(3, Math.round(bp.buildDays * daysMult));
+
     if (
-      fState.resources.funds < bp.buildCost.funds ||
-      base.stockpile.steel < bp.buildCost.steel ||
-      base.stockpile.oil < bp.buildCost.oil ||
-      base.stockpile.aluminum < bp.buildCost.aluminum
+      fState.resources.funds < reqFunds ||
+      base.stockpile.steel < reqSteel ||
+      base.stockpile.oil < reqOil ||
+      base.stockpile.aluminum < reqAlum
     ) {
       return;
     }
 
     const newShip = createShipFromBlueprint(
-      bp.id,
+      bp,
       customName.trim() ||
         i18n.t('panels.shipyard.defaultNewShipName', { className: getBlueprintClassName(bp) }),
       {
         baseId,
         status: 'BUILDING',
-        daysRemaining: bp.buildDays,
+        daysRemaining: reqDays,
         exp: 20,
       }
     );
@@ -702,9 +732,9 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       [baseId]: {
         ...base,
         stockpile: {
-          steel: base.stockpile.steel - bp.buildCost.steel,
-          oil: base.stockpile.oil - bp.buildCost.oil,
-          aluminum: base.stockpile.aluminum - bp.buildCost.aluminum,
+          steel: base.stockpile.steel - reqSteel,
+          oil: base.stockpile.oil - reqOil,
+          aluminum: base.stockpile.aluminum - reqAlum,
         },
       },
     };
@@ -714,7 +744,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         ...fState,
         resources: {
           ...fState.resources,
-          funds: fState.resources.funds - bp.buildCost.funds,
+          funds: fState.resources.funds - reqFunds,
         },
       },
     };
@@ -747,6 +777,227 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
           activeResearch: { techId, progressDays: 0 },
         },
       },
+    });
+  },
+
+  designShip: (input) => {
+    const state = get();
+    const fState = state.factions[state.playerFaction];
+    const preview = previewShipDesign(
+      state.playerFaction,
+      input,
+      fState.completedTechIds
+    );
+    if (!preview.valid || fState.resources.funds < preview.designFee) return null;
+
+    const existing = fState.customShipBlueprints ?? [];
+    set({
+      factions: {
+        ...state.factions,
+        [state.playerFaction]: {
+          ...fState,
+          resources: {
+            ...fState.resources,
+            funds: fState.resources.funds - preview.designFee,
+          },
+          customShipBlueprints: [...existing, preview.blueprint],
+        },
+      },
+    });
+    return preview.blueprint;
+  },
+
+  deleteCustomShipBlueprint: (blueprintId) => {
+    const state = get();
+    const fState = state.factions[state.playerFaction];
+    const existing = fState.customShipBlueprints ?? [];
+    set({
+      factions: {
+        ...state.factions,
+        [state.playerFaction]: {
+          ...fState,
+          customShipBlueprints: existing.filter((b) => b.id !== blueprintId),
+        },
+      },
+    });
+  },
+
+  designAircraft: (input) => {
+    const state = get();
+    const fState = state.factions[state.playerFaction];
+    const preview = previewAircraftDesign(
+      state.playerFaction,
+      input,
+      fState.completedTechIds
+    );
+    if (!preview.valid || fState.resources.funds < preview.designFee) return null;
+
+    const existing = fState.customAircraftModels ?? [];
+    const activeMap = { ...(fState.activeCustomAircraftIds ?? {}) };
+    // Auto-adopt newly designed aircraft for its role
+    activeMap[preview.model.role] = preview.model.id;
+
+    set({
+      factions: {
+        ...state.factions,
+        [state.playerFaction]: {
+          ...fState,
+          resources: {
+            ...fState.resources,
+            funds: fState.resources.funds - preview.designFee,
+          },
+          customAircraftModels: [...existing, preview.model],
+          activeCustomAircraftIds: activeMap,
+        },
+      },
+    });
+    return preview.model;
+  },
+
+  setActiveCustomAircraft: (role, modelId) => {
+    const state = get();
+    const fState = state.factions[state.playerFaction];
+    const activeMap = { ...(fState.activeCustomAircraftIds ?? {}) };
+    if (modelId === null) {
+      delete activeMap[role];
+    } else {
+      const exists = (fState.customAircraftModels ?? []).some(
+        (m) => m.id === modelId && m.role === role
+      );
+      if (!exists) return;
+      activeMap[role] = modelId;
+    }
+    set({
+      factions: {
+        ...state.factions,
+        [state.playerFaction]: {
+          ...fState,
+          activeCustomAircraftIds: activeMap,
+        },
+      },
+    });
+  },
+
+  deleteCustomAircraftModel: (modelId) => {
+    const state = get();
+    const fState = state.factions[state.playerFaction];
+    const existing = fState.customAircraftModels ?? [];
+    const activeMap = { ...(fState.activeCustomAircraftIds ?? {}) };
+    for (const [role, id] of Object.entries(activeMap)) {
+      if (id === modelId) {
+        delete activeMap[role as AircraftRole];
+      }
+    }
+    set({
+      factions: {
+        ...state.factions,
+        [state.playerFaction]: {
+          ...fState,
+          customAircraftModels: existing.filter((m) => m.id !== modelId),
+          activeCustomAircraftIds: activeMap,
+        },
+      },
+    });
+  },
+
+  designTank: (input) => {
+    const state = get();
+    const fState = state.factions[state.playerFaction];
+    const preview = previewTankDesign(
+      state.playerFaction,
+      input,
+      fState.completedTechIds
+    );
+    if (!preview.valid || fState.resources.funds < preview.designFee) return null;
+
+    const existing = fState.customTankBlueprints ?? [];
+    set({
+      factions: {
+        ...state.factions,
+        [state.playerFaction]: {
+          ...fState,
+          resources: {
+            ...fState.resources,
+            funds: fState.resources.funds - preview.designFee,
+          },
+          customTankBlueprints: [...existing, preview.blueprint],
+        },
+      },
+    });
+    return preview.blueprint;
+  },
+
+  deleteCustomTankBlueprint: (blueprintId) => {
+    const state = get();
+    const fState = state.factions[state.playerFaction];
+    const existing = fState.customTankBlueprints ?? [];
+    set({
+      factions: {
+        ...state.factions,
+        [state.playerFaction]: {
+          ...fState,
+          customTankBlueprints: existing.filter((b) => b.id !== blueprintId),
+        },
+      },
+    });
+  },
+
+  buildCustomTankRegiment: (blueprintId, baseId) => {
+    const state = get();
+    const base = state.bases[baseId];
+    const fState = state.factions[state.playerFaction];
+    const bp = (fState.customTankBlueprints ?? []).find((b) => b.id === blueprintId);
+    if (!bp || !base || base.faction !== state.playerFaction || !base.stockpile) return;
+    if ((base.factoryLevel ?? 0) < bp.requiredFactoryLevel) return;
+
+    const tech = getFactionTechBonuses(fState.completedTechIds);
+    const costMult = Math.max(0.5, 1 - tech.productionCost / 100);
+    const daysMult = Math.max(0.5, 1 - tech.buildSpeed / 100);
+    const reqFunds = Math.round(bp.buildCost.funds * costMult);
+    const reqSteel = Math.round(bp.buildCost.steel * costMult);
+    const reqOil = Math.round(bp.buildCost.oil * costMult);
+    const reqAlum = Math.round(bp.buildCost.aluminum * costMult);
+    const reqDays = Math.max(3, Math.round(bp.buildDays * daysMult));
+
+    if (
+      fState.resources.funds < reqFunds ||
+      base.stockpile.steel < reqSteel ||
+      base.stockpile.oil < reqOil ||
+      base.stockpile.aluminum < reqAlum
+    ) {
+      return;
+    }
+
+    const reg = createRegimentFromTankBlueprint(bp, {
+      baseId,
+      status: 'BUILDING',
+      daysRemaining: reqDays,
+    });
+    const nextBases = {
+      ...state.bases,
+      [baseId]: {
+        ...base,
+        stockpile: {
+          steel: base.stockpile.steel - reqSteel,
+          oil: base.stockpile.oil - reqOil,
+          aluminum: base.stockpile.aluminum - reqAlum,
+        },
+      },
+    };
+    const nextFactions = {
+      ...state.factions,
+      [state.playerFaction]: {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - reqFunds,
+        },
+      },
+    };
+    set({
+      regiments: { ...(state.regiments ?? {}), [reg.id]: reg },
+      bases: nextBases,
+      factions: syncFactionResourceTotals(nextFactions, nextBases),
     });
   },
 
@@ -892,11 +1143,21 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const spec = REGIMENT_SPECS[type];
     if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
     if ((base.factoryLevel ?? 0) < spec.requiredFactoryLevel) return;
+
+    const tech = getFactionTechBonuses(fState.completedTechIds);
+    const costMult = Math.max(0.5, 1 - tech.productionCost / 100);
+    const daysMult = Math.max(0.5, 1 - tech.buildSpeed / 100);
+    const reqFunds = Math.round(spec.buildCost.funds * costMult);
+    const reqSteel = Math.round(spec.buildCost.steel * costMult);
+    const reqOil = Math.round(spec.buildCost.oil * costMult);
+    const reqAlum = Math.round(spec.buildCost.aluminum * costMult);
+    const reqDays = Math.max(3, Math.round(spec.buildDays * daysMult));
+
     if (
-      fState.resources.funds < spec.buildCost.funds ||
-      base.stockpile.steel < spec.buildCost.steel ||
-      base.stockpile.oil < spec.buildCost.oil ||
-      base.stockpile.aluminum < spec.buildCost.aluminum
+      fState.resources.funds < reqFunds ||
+      base.stockpile.steel < reqSteel ||
+      base.stockpile.oil < reqOil ||
+      base.stockpile.aluminum < reqAlum
     ) {
       return;
     }
@@ -904,16 +1165,16 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const reg = createRegiment(type, state.playerFaction, {
       baseId,
       status: 'BUILDING',
-      daysRemaining: spec.buildDays,
+      daysRemaining: reqDays,
     });
     const nextBases = {
       ...state.bases,
       [baseId]: {
         ...base,
         stockpile: {
-          steel: base.stockpile.steel - spec.buildCost.steel,
-          oil: base.stockpile.oil - spec.buildCost.oil,
-          aluminum: base.stockpile.aluminum - spec.buildCost.aluminum,
+          steel: base.stockpile.steel - reqSteel,
+          oil: base.stockpile.oil - reqOil,
+          aluminum: base.stockpile.aluminum - reqAlum,
         },
       },
     };
@@ -923,7 +1184,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         ...fState,
         resources: {
           ...fState.resources,
-          funds: fState.resources.funds - spec.buildCost.funds,
+          funds: fState.resources.funds - reqFunds,
         },
       },
     };

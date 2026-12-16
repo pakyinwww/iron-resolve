@@ -82,6 +82,29 @@ export type ShipStatus = 'ACTIVE' | 'REPAIRING' | 'BUILDING' | 'SUNK';
 
 export type RegimentType = 'INFANTRY' | 'ARMOR' | 'ARTILLERY' | 'TRUCK';
 
+export type TankChassisClass = 'LIGHT' | 'MEDIUM' | 'HEAVY' | 'SUPER_HEAVY';
+
+export interface TankBlueprint {
+  id: string;
+  name: string;
+  faction: Faction;
+  chassis: TankChassisClass;
+  requiredFactoryLevel: number;
+  buildCost: Resources;
+  buildDays: number;
+  maxHp: number;
+  maxOrg: number;
+  softAttack: number;
+  hardAttack: number;
+  armor: number;
+  siege: number;
+  speed: number;
+  cargoCapacity: number;
+  dailyFuel: number;
+  dailyAmmo: number;
+  isCustom?: boolean;
+}
+
 export type RegimentStatus = 'ACTIVE' | 'BUILDING' | 'DESTROYED';
 
 export type DivisionMission = 'IDLE' | 'MARCH' | 'ATTACK' | 'SUPPLY';
@@ -89,6 +112,7 @@ export type DivisionMission = 'IDLE' | 'MARCH' | 'ATTACK' | 'SUPPLY';
 export interface Regiment {
   id: string;
   type: RegimentType;
+  blueprintId?: string;
   name: string;
   faction: Faction;
   hp: number;
@@ -228,6 +252,7 @@ export interface ShipBlueprint {
   buildDays: number;
   requiredTechId?: string;
   isAltHistory?: boolean;
+  isCustom?: boolean;
 }
 
 export interface Ship {
@@ -349,6 +374,7 @@ export interface AircraftModel {
   combatRadiusPx: number;
   attackPower: number;
   requiredTechId?: string;
+  isCustom?: boolean;
 }
 
 export type TacticalOrderType = 'SHELL' | 'SHORE_BOMBARD' | 'AIRSTRIKE';
@@ -370,7 +396,24 @@ export interface StrikeVisualEffect {
   timestamp: number;
 }
 
-export type TechCategory = 'RADAR' | 'AVIATION' | 'ORDNANCE';
+export type TechCategory =
+  | 'RADAR'
+  | 'COMMS'
+  | 'CRYPTO'
+  | 'AVIATION'
+  | 'ORDNANCE'
+  | 'ARMOR'
+  | 'INDUSTRY';
+
+export const ALL_TECH_CATEGORIES: TechCategory[] = [
+  'RADAR',
+  'COMMS',
+  'CRYPTO',
+  'AVIATION',
+  'ORDNANCE',
+  'ARMOR',
+  'INDUSTRY',
+];
 
 export interface TechNode {
   id: string;
@@ -388,6 +431,14 @@ export interface TechNode {
     aa?: number;
     firepower?: number;
     torpedo?: number;
+    command?: number;
+    intel?: number;
+    ambush?: number;
+    groundAttack?: number;
+    groundArmor?: number;
+    productionCost?: number;
+    buildSpeed?: number;
+    economyOutput?: number;
     unlockShipBlueprintIds?: string[];
   };
 }
@@ -513,6 +564,10 @@ export interface FactionState {
   navyBudgetShare: number; // percentage 30..70
   completedTechIds: string[];
   activeResearch: ActiveResearch | null;
+  customShipBlueprints?: ShipBlueprint[];
+  customAircraftModels?: AircraftModel[];
+  activeCustomAircraftIds?: Partial<Record<AircraftRole, string>>;
+  customTankBlueprints?: TankBlueprint[];
   currentOperation: StrategicOperation | null;
   victoryPoints: number;
 }

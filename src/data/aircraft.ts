@@ -605,13 +605,22 @@ export const AIRCRAFT_MODELS: AircraftModel[] = [
 ];
 
 /**
- * Returns the latest unlocked aircraft model for a faction & role.
+ * Returns the latest unlocked (or player-adopted custom) aircraft model for a faction & role.
  */
 export function getActiveAircraftModel(
   faction: Faction,
   role: AircraftRole,
-  completedTechIds: string[]
+  completedTechIds: string[],
+  customModels?: AircraftModel[],
+  activeCustomIds?: Partial<Record<AircraftRole, string>>
 ): AircraftModel {
+  const chosenCustomId = activeCustomIds?.[role];
+  if (chosenCustomId && customModels) {
+    const found = customModels.find(
+      (m) => m.id === chosenCustomId && m.faction === faction && m.role === role
+    );
+    if (found) return found;
+  }
   const candidates = AIRCRAFT_MODELS.filter(
     (m) =>
       m.faction === faction &&
@@ -654,12 +663,14 @@ export function getFleetAirGroupInfo(
   fleet: Fleet,
   ships: Record<string, Ship>,
   completedTechIds: string[],
-  mode: AirstrikeMode = 'ALL'
+  mode: AirstrikeMode = 'ALL',
+  customModels?: AircraftModel[],
+  activeCustomIds?: Partial<Record<AircraftRole, string>>
 ): FleetAirGroupInfo {
-  const fighterModel = getActiveAircraftModel(fleet.faction, 'FIGHTER', completedTechIds);
-  const diveBomberModel = getActiveAircraftModel(fleet.faction, 'DIVE_BOMBER', completedTechIds);
-  const torpedoBomberModel = getActiveAircraftModel(fleet.faction, 'TORPEDO_BOMBER', completedTechIds);
-  const seaplaneModel = getActiveAircraftModel(fleet.faction, 'SEAPLANE', completedTechIds);
+  const fighterModel = getActiveAircraftModel(fleet.faction, 'FIGHTER', completedTechIds, customModels, activeCustomIds);
+  const diveBomberModel = getActiveAircraftModel(fleet.faction, 'DIVE_BOMBER', completedTechIds, customModels, activeCustomIds);
+  const torpedoBomberModel = getActiveAircraftModel(fleet.faction, 'TORPEDO_BOMBER', completedTechIds, customModels, activeCustomIds);
+  const seaplaneModel = getActiveAircraftModel(fleet.faction, 'SEAPLANE', completedTechIds, customModels, activeCustomIds);
 
   let fighters = 0;
   let diveBombers = 0;

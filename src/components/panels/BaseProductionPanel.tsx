@@ -17,6 +17,7 @@ import {
   getRequiredIndustryLevelForShip,
   getRequiredPortLevel,
 } from '../../engine/economy';
+import { getFactionTechBonuses } from '../../engine/battle';
 import {
   getBlueprintName,
   getShipClassLabel,
@@ -41,6 +42,7 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
   const recruitBaseAircraft = useGameStore((s) => s.recruitBaseAircraft);
   const produceBaseSupplies = useGameStore((s) => s.produceBaseSupplies);
   const buildRegiment = useGameStore((s) => s.buildRegiment);
+  const buildCustomTankRegiment = useGameStore((s) => s.buildCustomTankRegiment);
 
   const [tab, setTab] = useState<ProductionTab>(base.portLevel >= 2 ? 'SHIPYARD' : 'SUPPLIES');
   const [customShipName, setCustomShipName] = useState('');
@@ -49,6 +51,9 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
   const stock = base.stockpile ?? { steel: 0, oil: 0, aluminum: 0 };
   const industryLv = base.industryLevel ?? 1;
   const factoryLv = base.factoryLevel ?? 0;
+  const techBonuses = getFactionTechBonuses(fState.completedTechIds);
+  const costMult = Math.max(0.5, 1 - techBonuses.productionCost / 100);
+  const daysMult = Math.max(0.5, 1 - techBonuses.buildSpeed / 100);
 
   const dockShipsHere = Object.values(ships).filter(
     (s) =>
@@ -61,11 +66,15 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
     (r) => r.faction === playerFaction && r.baseId === base.id && r.status === 'BUILDING'
   );
 
-  const blueprints = SHIP_BLUEPRINTS.filter(
-    (bp) =>
-      bp.faction === playerFaction &&
-      (!bp.requiredTechId || fState.completedTechIds.includes(bp.requiredTechId))
-  );
+  const blueprints = [
+    ...(fState.customShipBlueprints ?? []),
+    ...SHIP_BLUEPRINTS.filter(
+      (bp) =>
+        bp.faction === playerFaction &&
+        (!bp.requiredTechId || fState.completedTechIds.includes(bp.requiredTechId))
+    ),
+  ];
+  const customTankBlueprints = fState.customTankBlueprints ?? [];
 
   const tabs: Array<{ id: ProductionTab; label: string; icon: React.FC<{ className?: string }> }> = [
     { id: 'SHIPYARD', label: t('panels.base.prodTabs.SHIPYARD'), icon: Anchor },
@@ -170,21 +179,28 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
                   const reqInd = getRequiredIndustryLevelForShip(bp.shipClass);
                   const hasPort = base.portLevel >= reqPort;
                   const hasInd = industryLv >= reqInd;
+                  const effFunds = Math.round(bp.buildCost.funds * costMult);
+                  const effSteel = Math.round(bp.buildCost.steel * costMult);
+                  const effOil = Math.round(bp.buildCost.oil * costMult);
+                  const effAlum = Math.round(bp.buildCost.aluminum * costMult);
+                  const effDays = Math.max(3, Math.round(bp.buildDays * daysMult));
                   const canAfford =
                     hasPort &&
                     hasInd &&
-                    fState.resources.funds >= bp.buildCost.funds &&
-                    stock.steel >= bp.buildCost.steel &&
-                    stock.oil >= bp.buildCost.oil &&
-                    stock.aluminum >= bp.buildCost.aluminum;
+                    fState.resources.funds >= effFunds &&
+                    stock.steel >= effSteel &&
+                    stock.oil >= effOil &&
+                    stock.aluminum >= effAlum;
 
                   return (
                     <div
                       key={bp.id}
                       className={`rounded border p-2.5 ${
-                        bp.isAltHistory
-                          ? 'border-[#8c1925] bg-[#fff5f2]'
-                          : 'border-[#8c6d3f]/35 bg-[#fffaf0]'
+                        bp.isCustom
+                          ? 'border-[#1f6aa5] bg-[#f0f7ff]'
+                          : bp.isAltHistory
+                            ? 'border-[#8c1925] bg-[#fff5f2]'
+                            : 'border-[#8c6d3f]/35 bg-[#fffaf0]'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1">
@@ -193,6 +209,11 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
                             {getShipClassLabel(bp.shipClass)}
                           </span>
                           <span className="font-bold text-[#102136]">{getBlueprintName(bp)}</span>
+                          {bp.isCustom && (
+                            <span className="rounded bg-[#1f6aa5] px-1 py-0.5 text-[9px] font-bold text-white">
+                              {t('panels.designer.customBadge')}
+                            </span>
+                          )}
                         </div>
                         <div className="flex flex-wrap items-center gap-1">
                           <span
@@ -238,11 +259,11 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
                       <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-[#8c6d3f]/20 pt-1.5">
                         <span className="font-mono text-[9px] text-[#5e4d36]">
                           {t('panels.shipyard.buildCostLine', {
-                            funds: bp.buildCost.funds,
-                            steel: bp.buildCost.steel,
-                            oil: bp.buildCost.oil,
-                            aluminum: bp.buildCost.aluminum,
-                            days: bp.buildDays,
+                            funds: effFunds,
+                            steel: effSteel,
+                            oil: effOil,
+                            aluminum: effAlum,
+                            days: effDays,
                           })}
                         </span>
                         <button
@@ -402,7 +423,7 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
               <div className="space-y-1 font-mono">
                 {buildingRegsHere.map((r) => (
                   <div key={r.id} className="flex justify-between rounded bg-[#efe4cc] px-2 py-0.5">
-                    <span>{t(`army.regTypes.${r.type}`)}</span>
+                    <span>{r.blueprintId ? r.name : t(`army.regTypes.${r.type}`)}</span>
                     <span className="text-[#8c1925]">
                       {t('panels.shipyard.daysLeft', { days: r.daysRemaining })}
                     </span>
@@ -412,15 +433,79 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
             </div>
           )}
 
+          {/* Custom Designed Tanks */}
+          {customTankBlueprints.map((bp) => {
+            const hasFactory = factoryLv >= bp.requiredFactoryLevel;
+            const effFunds = Math.round(bp.buildCost.funds * costMult);
+            const effSteel = Math.round(bp.buildCost.steel * costMult);
+            const effOil = Math.round(bp.buildCost.oil * costMult);
+            const effAlum = Math.round(bp.buildCost.aluminum * costMult);
+            const effDays = Math.max(3, Math.round(bp.buildDays * daysMult));
+            const canAfford =
+              hasFactory &&
+              fState.resources.funds >= effFunds &&
+              stock.steel >= effSteel &&
+              stock.oil >= effOil &&
+              stock.aluminum >= effAlum;
+
+            return (
+              <div
+                key={bp.id}
+                className="flex items-center justify-between gap-2 rounded border border-[#1f6aa5] bg-[#f0f7ff] px-2.5 py-1.5"
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#102136]">
+                    <span className="rounded bg-[#1f6aa5] px-1 py-0.5 text-[9px] font-bold text-white">
+                      {t('panels.designer.customBadge')}
+                    </span>
+                    <span>{bp.name}</span>
+                    <span
+                      className={`rounded px-1 py-0.5 font-mono text-[9px] ${
+                        hasFactory
+                          ? 'bg-[#e6dec8] text-[#102136]'
+                          : 'bg-[#8c1925]/15 text-[#8c1925]'
+                      }`}
+                    >
+                      {t('army.reqFactory', { level: bp.requiredFactoryLevel })}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[9px] text-[#3a2d1c]">
+                    HP {bp.maxHp} · 穿甲 {bp.hardAttack} · 軟攻 {bp.softAttack} · 裝甲 {bp.armor}
+                  </div>
+                  <div className="font-mono text-[9px] text-[#5e4d36]">
+                    {t('army.regCostLine', {
+                      funds: effFunds,
+                      steel: effSteel,
+                      oil: effOil,
+                      days: effDays,
+                    })}
+                  </div>
+                </div>
+                <button
+                  disabled={!canAfford}
+                  onClick={() => buildCustomTankRegiment(bp.id, base.id)}
+                  className="brass-btn shrink-0 rounded px-2 py-1 text-[10px] font-bold disabled:opacity-45"
+                >
+                  {t('army.recruitBtn')}
+                </button>
+              </div>
+            );
+          })}
+
           {ALL_REGIMENT_TYPES.map((type: RegimentType) => {
             const spec = REGIMENT_SPECS[type];
             const hasFactory = factoryLv >= spec.requiredFactoryLevel;
+            const effFunds = Math.round(spec.buildCost.funds * costMult);
+            const effSteel = Math.round(spec.buildCost.steel * costMult);
+            const effOil = Math.round(spec.buildCost.oil * costMult);
+            const effAlum = Math.round(spec.buildCost.aluminum * costMult);
+            const effDays = Math.max(3, Math.round(spec.buildDays * daysMult));
             const canAfford =
               hasFactory &&
-              fState.resources.funds >= spec.buildCost.funds &&
-              stock.steel >= spec.buildCost.steel &&
-              stock.oil >= spec.buildCost.oil &&
-              stock.aluminum >= spec.buildCost.aluminum;
+              fState.resources.funds >= effFunds &&
+              stock.steel >= effSteel &&
+              stock.oil >= effOil &&
+              stock.aluminum >= effAlum;
 
             return (
               <div
@@ -442,10 +527,10 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
                   </div>
                   <div className="font-mono text-[9px] text-[#5e4d36]">
                     {t('army.regCostLine', {
-                      funds: spec.buildCost.funds,
-                      steel: spec.buildCost.steel,
-                      oil: spec.buildCost.oil,
-                      days: spec.buildDays,
+                      funds: effFunds,
+                      steel: effSteel,
+                      oil: effOil,
+                      days: effDays,
                     })}
                   </div>
                 </div>

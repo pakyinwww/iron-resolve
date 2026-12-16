@@ -1,4 +1,11 @@
-import { Faction, Regiment, RegimentStatus, RegimentType, Resources } from '../types/game';
+import {
+  Faction,
+  Regiment,
+  RegimentStatus,
+  RegimentType,
+  Resources,
+  TankBlueprint,
+} from '../types/game';
 
 export interface RegimentSpec {
   type: RegimentType;
@@ -125,6 +132,44 @@ export function createRegiment(
     cargoCapacity: spec.cargoCapacity,
     dailyFuel: spec.dailyFuel,
     dailyAmmo: spec.dailyAmmo,
+    status: opts?.status ?? 'ACTIVE',
+    divisionId: opts?.divisionId ?? null,
+    baseId: opts?.baseId ?? null,
+    daysRemaining: opts?.daysRemaining ?? 0,
+  };
+}
+
+export function createRegimentFromTankBlueprint(
+  bp: TankBlueprint,
+  opts?: {
+    id?: string;
+    name?: string;
+    baseId?: string | null;
+    divisionId?: string | null;
+    status?: RegimentStatus;
+    daysRemaining?: number;
+  }
+): Regiment {
+  const seq = regSeq++;
+  const id = opts?.id ?? `reg_${bp.faction.toLowerCase()}_tank_${seq}`;
+  return {
+    id,
+    type: 'ARMOR',
+    blueprintId: bp.id,
+    name: opts?.name ?? `${bp.name} #${seq}`,
+    faction: bp.faction,
+    hp: bp.maxHp,
+    maxHp: bp.maxHp,
+    org: bp.maxOrg,
+    maxOrg: bp.maxOrg,
+    softAttack: bp.softAttack,
+    hardAttack: bp.hardAttack,
+    armor: bp.armor,
+    siege: bp.siege,
+    speed: bp.speed,
+    cargoCapacity: bp.cargoCapacity,
+    dailyFuel: bp.dailyFuel,
+    dailyAmmo: bp.dailyAmmo,
     status: opts?.status ?? 'ACTIVE',
     divisionId: opts?.divisionId ?? null,
     baseId: opts?.baseId ?? null,

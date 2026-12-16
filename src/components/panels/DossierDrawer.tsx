@@ -3,16 +3,15 @@ import { LandTransport } from './LandTransport';
 import { ArmyDivisionsPanel } from './ArmyDivisionsPanel';
 import { BaseProductionPanel } from './BaseProductionPanel';
 import { StandingOrderEditor } from './StandingOrderEditor';
+import { TechPanel } from './TechPanel';
 import {
   Anchor,
   ArrowLeft,
-  CheckCircle2,
   ChevronRight,
   Compass,
   Crosshair,
   Droplets,
   Flame,
-  FlaskConical,
   MapPin,
   Navigation,
   Package,
@@ -26,7 +25,6 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getFleetAirGroupInfo } from '../../data/aircraft';
-import { TECH_TREE } from '../../data/tech';
 import { estimateRouteDays, findSeaRoute } from '../../engine/pathfinding';
 import { LAND_LINES } from '../../engine/landTransport';
 import { getFleetCargoCapacity, getFleetLstCapacity, getFleetSpeed } from '../../engine/simulation';
@@ -47,8 +45,6 @@ import {
   getMissionLabel,
   getShipClassName,
   getShipName,
-  getTechDescription,
-  getTechName,
 } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 import { AirstrikeMode, FACTION_META, FleetMission, isHostile, isNeutral } from '../../types/game';
@@ -771,14 +767,22 @@ const FleetPanel: React.FC = () => {
 
       {/* Direct Tactical Actions (Bombard / Air Strike — no delegation required) */}
       {isFriendly && (() => {
-        const completedTechIds = factions[fleet.faction]?.completedTechIds ?? [];
+        const facSt = factions[fleet.faction];
+        const completedTechIds = facSt?.completedTechIds ?? [];
         const isThisTargeting = tacticalTargeting?.fleetId === fleet.id;
         const activeAirMode: AirstrikeMode =
           isThisTargeting && tacticalTargeting.type === 'AIRSTRIKE'
             ? tacticalTargeting.airstrikeMode
             : preferredAirMode;
         const bombardInfo = getFleetBombardRange(fleet, ships, completedTechIds);
-        const airInfo = getFleetAirGroupInfo(fleet, ships, completedTechIds, activeAirMode);
+        const airInfo = getFleetAirGroupInfo(
+          fleet,
+          ships,
+          completedTechIds,
+          activeAirMode,
+          facSt?.customAircraftModels,
+          facSt?.activeCustomAircraftIds
+        );
         const bombardUsedToday = fleet.lastBombardDay === dayCount;
         const airUsedToday = fleet.lastAirstrikeDay === dayCount;
         const canBombard = bombardInfo.firepower > 0 && bombardInfo.hasAmmo && !bombardUsedToday;
@@ -1450,117 +1454,6 @@ const LogisticsPanel: React.FC = () => {
           );
         })}
       </div>
-    </div>
-  );
-};
-
-/* ==================== TECH PANEL ==================== */
-const TechPanel: React.FC = () => {
-  const { t } = useTranslation();
-  const playerFaction = useGameStore((s) => s.playerFaction);
-  const factions = useGameStore((s) => s.factions);
-  const startResearch = useGameStore((s) => s.startResearch);
-
-  const fState = factions[playerFaction];
-  const categories = [
-    { key: 'RADAR', title: t('panels.tech.categories.RADAR') },
-    { key: 'AVIATION', title: t('panels.tech.categories.AVIATION') },
-    { key: 'ORDNANCE', title: t('panels.tech.categories.ORDNANCE') },
-  ] as const;
-
-  const activeNode = fState.activeResearch
-    ? TECH_TREE.find((n) => n.id === fState.activeResearch?.techId)
-    : null;
-
-  return (
-    <div className="space-y-4">
-      {fState.activeResearch && activeNode && (
-        <div className="rounded border-2 border-[#102136] bg-[#fffaf0] p-3">
-          <div className="flex items-center gap-1.5 font-bold text-[#102136]">
-            <FlaskConical className="h-4 w-4 text-[#8c6d3f]" />
-            {t('panels.tech.researching', { name: getTechName(activeNode) })}
-          </div>
-          {(() => {
-            const pct = Math.round(
-              (fState.activeResearch!.progressDays / activeNode.researchDays) * 100
-            );
-            return (
-              <div className="mt-2">
-                <div className="flex justify-between font-mono text-[10px]">
-                  <span>{t('panels.tech.progress', { pct })}</span>
-                  <span>
-                    {t('panels.tech.progressDays', {
-                      current: fState.activeResearch!.progressDays,
-                      total: activeNode.researchDays,
-                    })}
-                  </span>
-                </div>
-                <div className="mt-1 h-2 overflow-hidden rounded bg-[#d9ccb2]">
-                  <div className="h-full bg-[#1f6aa5]" style={{ width: `${pct}%` }} />
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-      )}
-
-      {categories.map((cat) => (
-        <div key={cat.key} className="space-y-2">
-          <div className="border-b border-[#8c6d3f]/40 pb-1 font-bold text-[#102136]">
-            {cat.title}
-          </div>
-          {TECH_TREE.filter((node) => node.category === cat.key).map((node) => {
-            const done = fState.completedTechIds.includes(node.id);
-            const inProg = fState.activeResearch?.techId === node.id;
-            const prereqMet =
-              !node.prereqId || fState.completedTechIds.includes(node.prereqId);
-            const canStart =
-              !done &&
-              !inProg &&
-              !fState.activeResearch &&
-              prereqMet &&
-              fState.resources.funds >= node.costFunds;
-
-            return (
-              <div
-                key={node.id}
-                className={`rounded border p-2.5 ${
-                  done
-                    ? 'border-[#3a6b4c] bg-[#edf6ef]'
-                    : node.isAltHistory
-                    ? 'border-[#8c1925]/60 bg-[#fff5f2]'
-                    : 'border-[#8c6d3f]/40 bg-[#fffaf0]'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#102136]">{getTechName(node)}</span>
-                  {done ? (
-                    <span className="flex items-center gap-1 text-[11px] font-bold text-[#2d6a4f]">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> {t('panels.tech.completed')}
-                    </span>
-                  ) : inProg ? (
-                    <span className="font-mono text-[11px] font-bold text-[#1f6aa5]">
-                      {t('panels.tech.inProgress')}
-                    </span>
-                  ) : (
-                    <button
-                      disabled={!canStart}
-                      onClick={() => startResearch(node.id)}
-                      className="brass-btn rounded px-2 py-0.5 text-[11px]"
-                    >
-                      {t('panels.tech.startBtn', {
-                        funds: node.costFunds,
-                        days: node.researchDays,
-                      })}
-                    </button>
-                  )}
-                </div>
-                <p className="mt-1 text-[11px] text-[#4a3e2e]">{getTechDescription(node)}</p>
-              </div>
-            );
-          })}
-        </div>
-      ))}
     </div>
   );
 };
