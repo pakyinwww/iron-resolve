@@ -246,7 +246,13 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
           : null,
     })),
 
-  setActivePanel: (panel) => set({ activePanel: panel }),
+  setActivePanel: (panel) =>
+    set(() => ({
+      activePanel: panel,
+      ...(panel === 'FLEET'
+        ? { selectedFleetId: null, tacticalTargeting: null }
+        : {}),
+    })),
 
   dispatchFleet: (fleetId, targetBaseId, mission, autoLoop = false) => {
     const state = get();

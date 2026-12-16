@@ -4,7 +4,9 @@ import { ArmyDivisionsPanel } from './ArmyDivisionsPanel';
 import { StandingOrderEditor } from './StandingOrderEditor';
 import {
   Anchor,
+  ArrowLeft,
   CheckCircle2,
+  ChevronRight,
   Compass,
   Crosshair,
   Droplets,
@@ -15,6 +17,7 @@ import {
   Plus,
   Radio,
   Shield,
+  Ship,
   Sparkles,
   Swords,
   Users,
@@ -43,6 +46,7 @@ import {
   getBaseRegion,
   getBlueprintName,
   getFleetName,
+  getMissionLabel,
   getShipClassLabel,
   getShipClassName,
   getShipName,
@@ -383,10 +387,121 @@ const BasePanel: React.FC = () => {
   );
 };
 
+/* ==================== FLEET LIST VIEW ==================== */
+const FleetListView: React.FC = () => {
+  const { t } = useTranslation();
+  const fleets = useGameStore((s) => s.fleets);
+  const ships = useGameStore((s) => s.ships);
+  const bases = useGameStore((s) => s.bases);
+  const admirals = useGameStore((s) => s.admirals);
+  const playerFaction = useGameStore((s) => s.playerFaction);
+  const selectFleet = useGameStore((s) => s.selectFleet);
+
+  const playerFleets = Object.values(fleets).filter((f) => f.faction === playerFaction);
+  const totalShips = playerFleets.reduce((sum, fl) => sum + fl.shipIds.length, 0);
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3">
+        <div className="flex items-center justify-between font-bold text-[#102136]">
+          <span className="flex items-center gap-1.5 text-sm">
+            <Anchor className="h-4 w-4 text-[#8c6d3f]" />
+            {t('panels.fleet.listTitle', { count: playerFleets.length })}
+          </span>
+          <span className="font-mono text-[11px] text-[#5e4d36]">
+            {t('panels.fleet.listSummary', { fleets: playerFleets.length, ships: totalShips })}
+          </span>
+        </div>
+        <p className="mt-1.5 text-[11px] text-[#5e4d36]">{t('panels.fleet.listHint')}</p>
+      </div>
+
+      {playerFleets.length === 0 ? (
+        <div className="rounded border border-[#8c6d3f]/30 bg-[#faf3e3] p-3 text-[11px] text-[#5e4d36]">
+          {t('panels.fleet.noFleets')}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {playerFleets.map((fl) => {
+            const dockedBase = fl.baseId ? bases[fl.baseId] : null;
+            const targetBase = fl.targetBaseId ? bases[fl.targetBaseId] : null;
+            const locName = fl.baseId
+              ? dockedBase
+                ? getBaseName(dockedBase)
+                : t('hud.inPort')
+              : fl.targetBaseId
+              ? t('hud.sailingTo', {
+                  base: targetBase ? getBaseName(targetBase) : t('hud.seaFallback'),
+                })
+              : fl.targetX != null && fl.targetY != null
+              ? t('hud.sailingToSea', {
+                  x: Math.round(fl.targetX),
+                  y: Math.round(fl.targetY),
+                })
+              : fl.mission === 'PATROL'
+              ? t('hud.patrollingSea')
+              : t('hud.openSea');
+            const adm = fl.admiralId ? admirals[fl.admiralId] : null;
+            const speed = getFleetSpeed(fl, ships);
+
+            return (
+              <button
+                key={fl.id}
+                onClick={() => selectFleet(fl.id)}
+                className="group w-full rounded border border-[#8c6d3f]/45 bg-[#fffaf0] p-3 text-left transition-all hover:border-[#102136] hover:bg-[#faf3e3] hover:shadow-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 truncate text-sm font-bold text-[#102136]">
+                    <Ship className="h-4 w-4 shrink-0 text-[#8c6d3f]" />
+                    <span className="truncate" style={{ fontFamily: 'var(--font-serif)' }}>
+                      {getFleetName(fl)}
+                    </span>
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                        fl.mission === 'IDLE'
+                          ? 'bg-[#e6dac3] text-[#4f4331]'
+                          : fl.mission === 'SUPPLY'
+                          ? 'bg-[#d9a441]/30 text-[#7a5200]'
+                          : 'bg-[#b82936]/15 text-[#9e1f2b]'
+                      }`}
+                    >
+                      {getMissionLabel(fl.mission)}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#8c6d3f] transition-transform group-hover:translate-x-0.5 group-hover:text-[#102136]" />
+                  </div>
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#5e4d36]">
+                  <span className="truncate">{locName}</span>
+                  <span className="shrink-0 font-mono">
+                    {t('hud.shipCount', { count: fl.shipIds.length })} ·{' '}
+                    {t('panels.fleet.speedKnots', { speed })}
+                  </span>
+                </div>
+
+                <div className="mt-1 flex items-center justify-between text-[10px] text-[#6b5a42]">
+                  <span>
+                    {t('panels.fleet.commander')}
+                    <strong className="text-[#102136]">
+                      {adm ? getAdmiralName(adm) : t('panels.fleet.noCommander')}
+                    </strong>
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 /* ==================== FLEET PANEL ==================== */
 const FleetPanel: React.FC = () => {
   const { t, i18n } = useTranslation();
   const selectedFleetId = useGameStore((s) => s.selectedFleetId);
+  const setActivePanel = useGameStore((s) => s.setActivePanel);
   const fleets = useGameStore((s) => s.fleets);
   const ships = useGameStore((s) => s.ships);
   const bases = useGameStore((s) => s.bases);
@@ -425,7 +540,7 @@ const FleetPanel: React.FC = () => {
     return estimateRouteDays(bases, origin, route, getFleetSpeed(fleet, ships));
   }, [fleet, effectiveTarget, bases, ships, playerFaction, scenarioId]);
 
-  if (!fleet) return <div className="text-[#5e4d36]">{t('panels.fleet.selectPrompt')}</div>;
+  if (!fleet) return <FleetListView />;
 
   const isFriendly = fleet.faction === playerFaction;
   const fleetShips = fleet.shipIds.map((id) => ships[id]).filter(Boolean);
@@ -443,6 +558,14 @@ const FleetPanel: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <button
+        onClick={() => setActivePanel('FLEET')}
+        className="flex items-center gap-1 rounded border border-[#8c6d3f]/50 bg-[#faf3e3] px-2.5 py-1 text-[11px] font-bold text-[#102136] transition-colors hover:bg-[#efe4cc]"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        {t('panels.fleet.backToList')}
+      </button>
+
       {/* Fleet Header & Admiral */}
       <div className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3">
         <div className="flex items-center justify-between">

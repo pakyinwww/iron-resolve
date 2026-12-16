@@ -325,6 +325,11 @@ export const zhHant = {
     },
     fleet: {
       selectPrompt: '請從左側或海圖選擇一支艦隊。',
+      listTitle: '海軍艦隊列表 ({{count}})',
+      listSummary: '{{fleets}} 支艦隊・共 {{ships}} 艘艦艇',
+      listHint: '點擊任意艦隊進入指揮與編組面板。',
+      noFleets: '目前沒有現役艦隊，可於己方港口基地新建艦隊。',
+      backToList: '返回艦隊列表',
       speedKnots: '航速 {{speed}} 節',
       commander: '司令官：',
       noCommander: '（無指揮官）',

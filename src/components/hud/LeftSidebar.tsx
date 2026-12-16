@@ -54,10 +54,17 @@ export const LeftSidebar: React.FC = () => {
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activePanel === item.id;
+            const isFleetListOpen = item.id === 'FLEET' && active && !selectedFleetId;
             return (
               <button
                 key={item.id}
-                onClick={() => setActivePanel(active ? 'NONE' : item.id)}
+                onClick={() => {
+                  if (item.id === 'FLEET') {
+                    setActivePanel(isFleetListOpen ? 'NONE' : 'FLEET');
+                  } else {
+                    setActivePanel(active ? 'NONE' : item.id);
+                  }
+                }}
                 className={`flex w-full items-center justify-between rounded px-3 py-2 text-xs font-semibold transition-colors ${
                   active
                     ? 'bg-[#c5a059] text-[#102136]'

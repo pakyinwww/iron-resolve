@@ -328,6 +328,11 @@ export const en = {
     },
     fleet: {
       selectPrompt: 'Select a fleet from the sidebar or sea chart.',
+      listTitle: 'Naval Fleet Roster ({{count}})',
+      listSummary: '{{fleets}} Fleets · {{ships}} Ships Total',
+      listHint: 'Click any fleet to open its command & organization panel.',
+      noFleets: 'No active fleets. Form a new fleet at any friendly port base.',
+      backToList: 'Back to Fleet List',
       speedKnots: 'Speed {{speed}} kts',
       commander: 'Commander:',
       noCommander: '(Unassigned)',
