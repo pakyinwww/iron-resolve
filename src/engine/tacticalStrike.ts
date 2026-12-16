@@ -1,8 +1,18 @@
-import { getFleetAirGroupInfo } from '../data/aircraft';
+import {
+  applyLossesToBaseAircraft,
+  applyRoleLossesToShip,
+  composeSortiePackage,
+  findAircraftModel,
+  getFleetAirGroupInfo,
+  hydrateBaseAircraftStock,
+  hydrateShipAirWingStock,
+  syncAirWingCounts,
+} from '../data/aircraft';
 import { formatGameDate } from '../data/scenarios';
 import i18n from '../i18n';
 import { getBaseName, getFleetName, getShipName } from '../i18n/helpers';
 import {
+  AircraftStock,
   AirstrikeMode,
   Base,
   BattleShipSnapshot,
@@ -144,7 +154,13 @@ function makeSeededRng(seedInit: number): () => number {
 function cloneShips(ships: Record<string, Ship>): Record<string, Ship> {
   const out: Record<string, Ship> = {};
   for (const [k, s] of Object.entries(ships)) {
-    out[k] = { ...s, airWing: { ...s.airWing } };
+    out[k] = {
+      ...s,
+      airWing: {
+        ...s.airWing,
+        ...(s.airWing.stock ? { stock: { ...s.airWing.stock } } : {}),
+      },
+    };
   }
   return out;
 }
@@ -152,7 +168,12 @@ function cloneShips(ships: Record<string, Ship>): Record<string, Ship> {
 function cloneFleets(fleets: Record<string, Fleet>): Record<string, Fleet> {
   const out: Record<string, Fleet> = {};
   for (const [k, f] of Object.entries(fleets)) {
-    out[k] = { ...f, shipIds: [...f.shipIds], route: [...f.route] };
+    out[k] = {
+      ...f,
+      shipIds: [...f.shipIds],
+      route: [...f.route],
+      ...(f.cargoAircraft ? { cargoAircraft: { ...f.cargoAircraft } } : {}),
+    };
   }
   return out;
 }
@@ -280,8 +301,11 @@ export function executeDirectBombardment(
     if (airDestroyed > 0) {
       const fLoss = Math.min(baseCopy.landFighters, Math.ceil(airDestroyed * 0.5));
       const bLoss = Math.min(baseCopy.landBombers, airDestroyed - fLoss);
-      baseCopy.landFighters -= fLoss;
-      baseCopy.landBombers -= bLoss;
+      const defCustom = state.factions[baseCopy.faction]?.customAircraftModels;
+      const afterLoss = applyLossesToBaseAircraft(baseCopy, fLoss, bLoss, defCustom);
+      baseCopy.landFighters = afterLoss.landFighters;
+      baseCopy.landBombers = afterLoss.landBombers;
+      if (afterLoss.aircraftStock) baseCopy.aircraftStock = afterLoss.aircraftStock;
     }
 
     // Heavy bombardment can degrade fortifications
@@ -562,7 +586,8 @@ export function executeDirectAirstrike(
   fleetId: string,
   targetKind: 'BASE' | 'FLEET',
   targetId: string,
-  mode: AirstrikeMode = 'ALL'
+  mode: AirstrikeMode = 'ALL',
+  customSortieStock?: AircraftStock | null
 ): TacticalStrikeOutcome | null {
   const ready = checkAirstrikeReadiness(state, fleetId, mode);
   if (!ready.ok) return null;
@@ -571,28 +596,51 @@ export function executeDirectAirstrike(
   const facState = state.factions[fleet.faction];
   const techIds = facState?.completedTechIds ?? [];
   const tech = getFactionTechBonuses(techIds);
-  const airInfo = getFleetAirGroupInfo(
-    fleet,
-    state.ships,
-    techIds,
-    mode,
-    facState?.customAircraftModels,
-    facState?.activeCustomAircraftIds
-  );
+  const customModels = facState?.customAircraftModels;
+  const activeCustomIds = facState?.activeCustomAircraftIds;
 
   const targetBase = targetKind === 'BASE' ? state.bases[targetId] : null;
   const targetFleet = targetKind === 'FLEET' ? state.fleets[targetId] : null;
 
   if (targetKind === 'BASE') {
     if (!targetBase || !isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
-    if (!isTargetInRange(fleet.x, fleet.y, targetBase.x, targetBase.y, airInfo.radiusPx)) return null;
   } else {
     if (!targetFleet || targetFleet.shipIds.length === 0) return null;
     if (!isHostile(fleet.faction, targetFleet.faction, state.scenarioId)) return null;
-    if (!isTargetInRange(fleet.x, fleet.y, targetFleet.x, targetFleet.y, airInfo.radiusPx)) return null;
   }
 
-  const rng = makeSeededRng(state.dayCount * 1301 + airInfo.strikeBombers * 19 + Math.round(fleet.y));
+  const targetX = targetBase ? targetBase.x : targetFleet!.x;
+  const targetY = targetBase ? targetBase.y : targetFleet!.y;
+  const targetDist = getDistance(fleet.x, fleet.y, targetX, targetY);
+
+  // If using default auto mode (no customSortieStock), enforce Teitoku II mixed-wave radius
+  if (!customSortieStock) {
+    const airInfo = getFleetAirGroupInfo(
+      fleet,
+      state.ships,
+      techIds,
+      mode,
+      customModels,
+      activeCustomIds
+    );
+    if (!isTargetInRange(fleet.x, fleet.y, targetX, targetY, airInfo.radiusPx)) {
+      return null;
+    }
+  }
+
+  // Compose the sortie package from embarked combat carrier stock (excludes AO transport cargoAircraft!)
+  const sortie = composeSortiePackage(fleet, state.ships, techIds, mode, {
+    targetDistPx: targetDist,
+    customSortieStock,
+    customModels,
+    activeCustomIds,
+  });
+
+  if (sortie.strikeBombers <= 0 || sortie.radiusPx <= 0 || targetDist > sortie.radiusPx) {
+    return null;
+  }
+
+  const rng = makeSeededRng(state.dayCount * 1301 + sortie.strikeBombers * 19 + Math.round(fleet.y));
   const ships = cloneShips(state.ships);
   const fleets = cloneFleets(state.fleets);
   const bases: Record<string, Base> = { ...state.bases };
@@ -601,38 +649,43 @@ export function executeDirectAirstrike(
   const atkAdmiral = fleet.admiralId ? state.admirals[fleet.admiralId] : null;
   const admMult = atkAdmiral ? 0.88 + atkAdmiral.air / 200 : 1.0;
 
-  // Check if escort fighters have enough combat radius to accompany the strike
-  const targetX = targetBase ? targetBase.x : targetFleet!.x;
-  const targetY = targetBase ? targetBase.y : targetFleet!.y;
-  const targetDist = getDistance(fleet.x, fleet.y, targetX, targetY);
-  const escortFighters = airInfo.fighterModel.combatRadiusPx >= targetDist ? airInfo.fighters : 0;
+  const escortFighters = sortie.fighters;
+  const totalDiveBombers = sortie.diveBombers;
+  const totalTorpBombers = sortie.torpedoBombers;
 
-  // Gather participating carriers & strike power
-  let strikePower = 0;
-  let torpedoRatio = 0;
-  let totalTorpBombers = 0;
-  let totalDiveBombers = 0;
+  // Hydrate participating combat carriers (ammo >= 10, maxCapacity > 0) and consume ammo
   const carrierShips: Ship[] = [];
-
   for (const sid of fleet.shipIds) {
-    const sh = ships[sid];
-    if (!sh || sh.status !== 'ACTIVE' || sh.hp <= 0 || sh.ammo < 10) continue;
-    const db = mode === 'TORPEDO_BOMBER' ? 0 : sh.airWing.diveBombers;
-    const tb = mode === 'DIVE_BOMBER' ? 0 : sh.airWing.torpedoBombers;
-    if (db + tb <= 0) continue;
-
-    totalDiveBombers += db;
-    totalTorpBombers += tb;
-    strikePower +=
-      db * 6.8 * airInfo.diveBomberModel.attackPower +
-      tb * 7.6 * airInfo.torpedoBomberModel.attackPower;
+    const raw = ships[sid];
+    if (!raw || raw.status !== 'ACTIVE' || raw.hp <= 0 || raw.ammo < 10 || raw.airWing.maxCapacity <= 0) {
+      continue;
+    }
+    const sh = raw.airWing.stock
+      ? raw
+      : hydrateShipAirWingStock(raw, techIds, customModels, activeCustomIds);
+    ships[sid] = sh;
+    const totalBombersOnShip = sh.airWing.diveBombers + sh.airWing.torpedoBombers;
+    if (totalBombersOnShip <= 0) continue;
     sh.ammo = Math.max(0, sh.ammo - 22);
     carrierShips.push(sh);
   }
 
-  if (carrierShips.length === 0 || totalDiveBombers + totalTorpBombers <= 0) return null;
+  if (carrierShips.length === 0) return null;
 
-  torpedoRatio = totalTorpBombers / (totalDiveBombers + totalTorpBombers);
+  // Compute strike power from actual sortied per-model aircraft
+  let strikePower = 0;
+  for (const [mid, cnt] of Object.entries(sortie.stock)) {
+    if (cnt <= 0) continue;
+    const m = findAircraftModel(mid, customModels);
+    if (!m) continue;
+    if (m.role === 'DIVE_BOMBER') {
+      strikePower += cnt * 6.8 * m.attackPower;
+    } else if (m.role === 'TORPEDO_BOMBER') {
+      strikePower += cnt * 7.6 * m.attackPower;
+    }
+  }
+
+  const torpedoRatio = totalTorpBombers / Math.max(1, totalDiveBombers + totalTorpBombers);
   const weatherMult = state.weatherGlobal === 'TYPHOON' ? 0.65 : state.weatherGlobal === 'MONSOON' ? 0.85 : 1.0;
   const rawAttack = strikePower * admMult * (1 + tech.airAttack / 100) * weatherMult;
 
@@ -640,16 +693,53 @@ export function executeDirectAirstrike(
 
   const dateStr = formatGameDate(state.startDate, state.dayCount);
   const fleetName = getFleetName(fleet);
-  const modelSummary = airInfo.activeBomberModels
+  const bomberModels = sortie.models.filter(
+    (m) => m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'
+  );
+  const modelSummary = bomberModels
     .map((m) => (i18n.language === 'en' ? m.englishName : m.name))
     .join(' + ');
+
+  /**
+   * Deducts sortie casualties only from the aircraft models that actually participated in the sortie.
+   */
+  const deductSortieLosses = (lossRatio: number): number => {
+    let totalLost = 0;
+    for (const [mid, sentCnt] of Object.entries(sortie.stock)) {
+      if (sentCnt <= 0) continue;
+      const m = findAircraftModel(mid, customModels);
+      if (!m) continue;
+      const roleMult = m.role === 'FIGHTER' ? 0.65 : 1.0;
+      let toLose = Math.min(sentCnt, Math.round(sentCnt * lossRatio * roleMult));
+      if (toLose <= 0) continue;
+      for (const sh of carrierShips) {
+        if (toLose <= 0) break;
+        const avail = sh.airWing.stock?.[mid] ?? 0;
+        if (avail <= 0) continue;
+        const take = Math.min(avail, toLose);
+        sh.airWing.stock![mid] = avail - take;
+        toLose -= take;
+        totalLost += take;
+      }
+    }
+    for (const sh of carrierShips) {
+      sh.airWing = syncAirWingCounts(sh.airWing, customModels);
+    }
+    return totalLost;
+  };
 
   let title = '';
   let body = '';
   let label = '';
 
   if (targetKind === 'BASE' && targetBase) {
-    const baseCopy: Base = { ...targetBase };
+    const defFacState = state.factions[targetBase.faction];
+    let baseCopy: Base = hydrateBaseAircraftStock(
+      { ...targetBase, ...(targetBase.aircraftStock ? { aircraftStock: { ...targetBase.aircraftStock } } : {}) },
+      defFacState?.completedTechIds ?? [],
+      defFacState?.customAircraftModels,
+      defFacState?.activeCustomAircraftIds
+    );
     const defFighters = baseCopy.landFighters;
     const defAa = baseCopy.fortLevel * 30 + baseCopy.airfieldLevel * 12;
 
@@ -662,24 +752,7 @@ export function executeDirectAirstrike(
 
     // Attacker plane losses
     const lossRatio = Math.min(0.38, 0.06 + capReduction * 0.32 + aaReduction * 0.22);
-    let planesLost = 0;
-    for (const sh of carrierShips) {
-      if (mode !== 'TORPEDO_BOMBER' && sh.airWing.diveBombers > 0) {
-        const lost = Math.min(sh.airWing.diveBombers, Math.round(sh.airWing.diveBombers * lossRatio));
-        sh.airWing.diveBombers -= lost;
-        planesLost += lost;
-      }
-      if (mode !== 'DIVE_BOMBER' && sh.airWing.torpedoBombers > 0) {
-        const lost = Math.min(sh.airWing.torpedoBombers, Math.round(sh.airWing.torpedoBombers * lossRatio));
-        sh.airWing.torpedoBombers -= lost;
-        planesLost += lost;
-      }
-      if (escortFighters > 0 && sh.airWing.fighters > 0) {
-        const fLost = Math.min(sh.airWing.fighters, Math.round(sh.airWing.fighters * lossRatio * 0.65));
-        sh.airWing.fighters -= fLost;
-        planesLost += fLost;
-      }
-    }
+    const planesLost = deductSortieLosses(lossRatio);
 
     // Defender base damage
     const airDmg = Math.max(15, Math.round(effectivePower * 0.52 * (0.85 + rng() * 0.3)));
@@ -691,8 +764,12 @@ export function executeDirectAirstrike(
       baseCopy.landBombers,
       Math.round((airDmg / 28) * (0.7 + rng() * 0.5))
     );
-    baseCopy.landFighters -= defFightersLost;
-    baseCopy.landBombers -= defBombersLost;
+    baseCopy = applyLossesToBaseAircraft(
+      baseCopy,
+      defFightersLost,
+      defBombersLost,
+      defFacState?.customAircraftModels
+    );
 
     const fuelBurn = Math.min(baseCopy.fuel, Math.round(airDmg * 2.8));
     const ammoBurn = Math.min(baseCopy.ammo, Math.round(airDmg * 2.0));
@@ -721,7 +798,8 @@ export function executeDirectAirstrike(
       .filter((s) => s && s.status === 'ACTIVE' && s.hp > 0);
     if (defShips.length === 0) return null;
 
-    const defTech = getFactionTechBonuses(state.factions[targetFleet.faction]?.completedTechIds ?? []);
+    const defFacState = state.factions[targetFleet.faction];
+    const defTech = getFactionTechBonuses(defFacState?.completedTechIds ?? []);
     let defFighters = 0;
     let defAa = 0;
     for (const ds of defShips) {
@@ -739,31 +817,16 @@ export function executeDirectAirstrike(
 
     // Attacker plane losses
     const lossRatio = Math.min(0.4, 0.07 + capReduction * 0.32 + aaReduction * 0.24);
-    let planesLost = 0;
-    for (const sh of carrierShips) {
-      if (mode !== 'TORPEDO_BOMBER' && sh.airWing.diveBombers > 0) {
-        const lost = Math.min(sh.airWing.diveBombers, Math.round(sh.airWing.diveBombers * lossRatio));
-        sh.airWing.diveBombers -= lost;
-        planesLost += lost;
-      }
-      if (mode !== 'DIVE_BOMBER' && sh.airWing.torpedoBombers > 0) {
-        const lost = Math.min(sh.airWing.torpedoBombers, Math.round(sh.airWing.torpedoBombers * lossRatio));
-        sh.airWing.torpedoBombers -= lost;
-        planesLost += lost;
-      }
-      if (escortFighters > 0 && sh.airWing.fighters > 0) {
-        const fLost = Math.min(sh.airWing.fighters, Math.round(sh.airWing.fighters * lossRatio * 0.65));
-        sh.airWing.fighters -= fLost;
-        planesLost += fLost;
-      }
-    }
+    const planesLost = deductSortieLosses(lossRatio);
 
     // Defender CAP fighter losses
     if (defFighters > 0 && escortFighters > 0) {
       const capLossRatio = Math.min(0.35, 0.1 + (escortFighters / Math.max(15, defFighters)) * 0.12);
       for (const ds of defShips) {
         if (ds.airWing.fighters > 0) {
-          ds.airWing.fighters = Math.max(0, ds.airWing.fighters - Math.round(ds.airWing.fighters * capLossRatio));
+          const fLoss = Math.round(ds.airWing.fighters * capLossRatio);
+          const updatedDs = applyRoleLossesToShip(ds, fLoss, 0, 0, defFacState?.customAircraftModels);
+          ds.airWing = updatedDs.airWing;
         }
       }
     }

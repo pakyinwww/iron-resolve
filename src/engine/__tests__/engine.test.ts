@@ -8,12 +8,6 @@ import {
   canEnterLandPhase,
   initiateBattle,
 } from '../battle';
-import {
-  createCouncilSession,
-  finalizeCouncil,
-  negotiateCouncil,
-  setCouncilBudgetShare,
-} from '../council';
 import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
@@ -57,7 +51,7 @@ describe('IRON RESOLVE Global World Engine', () => {
     expect(getDistance(ny.x, ny.y, scapa.x, scapa.y)).toBeLessThan(600);
   });
 
-  it('advances daily simulation, accrues resources, burns fuel at sea, and triggers council on day 91', () => {
+  it('advances daily simulation, accrues full national resources, burns fuel at sea, and does not pause on day 91', () => {
     let state = createInitialGameState('tora_1941', 'IJN');
     const initialFunds = state.factions.IJN.resources.funds;
 
@@ -85,28 +79,11 @@ describe('IRON RESOLVE Global World Engine', () => {
     expect(day2.factions.IJN.resources.funds).toBeGreaterThan(initialFunds);
     expect(day2.ships[ship0.id].fuel).toBeLessThan(initialFuel);
 
-    // Jump to day 90 and verify day 91 triggers quarterly council
-    const day90State = { ...day2, dayCount: 90, activeBattle: null, council: null };
+    // Jump to day 90 and verify day 91 continues smoothly without a quarterly council modal
+    const day90State = { ...day2, dayCount: 90, activeBattle: null, speed: 1 as const };
     const day91 = advanceOneDay(day90State);
     expect(day91.dayCount).toBe(91);
-    expect(day91.council).not.toBeNull();
-    expect(day91.speed).toBe(0);
-  });
-
-  it('negotiates and finalizes Imperial HQ Council budget allocation', () => {
-    let state = createInitialGameState('midway_1942', 'IJN');
-    state = { ...state, council: createCouncilSession(state) };
-    const beforeFunds = state.factions.IJN.resources.funds;
-    const beforeShare = state.council!.navyShare;
-
-    // Use political pressure (+10% share, -15 political capital)
-    state = negotiateCouncil(state, 'POLITICAL_PRESSURE');
-    expect(state.council!.navyShare).toBe(Math.min(72, beforeShare + 10));
-
-    state = finalizeCouncil(state, 'midway');
-    expect(state.council).toBeNull();
-    expect(state.factions.IJN.resources.funds).toBeGreaterThan(beforeFunds);
-    expect(state.factions.IJN.currentOperation?.targetBaseId).toBe('midway');
+    expect(day91.speed).toBe(1);
   });
 
   it('runs a full 4-phase naval battle and applies damage back to GameState', () => {
@@ -295,17 +272,8 @@ describe('Ground combat (Amphibious & Overland)', () => {
     expect(after.bases.wake.faction).toBe('USN');
   });
 
-  it('allows High Command direct Army/Navy budget allocation and division overland redeployment', () => {
-    let state = createInitialGameState('tora_1941', 'IJN');
-    state.bases.yokosuka.ammo = 400;
-    state = { ...state, council: createCouncilSession(state) };
-    state = setCouncilBudgetShare(state, 35);
-    expect(state.council!.navyShare).toBe(35);
-    expect(state.council!.armyShare).toBe(65);
-
-    const beforeAmmo = state.bases.yokosuka.ammo;
-    state = finalizeCouncil(state, 'manila');
-    expect(state.bases.yokosuka.ammo).toBeGreaterThan(beforeAmmo);
+  it('allows direct division overland redeployment', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
 
     // Redeploy IJN division overland from Kure -> Yokosuka
     useGameStore.setState(state);

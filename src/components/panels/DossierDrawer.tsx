@@ -24,7 +24,14 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { getFleetAirGroupInfo } from '../../data/aircraft';
+import {
+  composeSortiePackage,
+  findAircraftModel,
+  getAircraftStockTotal,
+  getFleetAirGroupInfo,
+  getFleetCombatAircraftStock,
+  getFleetTransportAircraftCapacity,
+} from '../../data/aircraft';
 import { estimateRouteDays, findSeaRoute } from '../../engine/pathfinding';
 import { LAND_LINES } from '../../engine/landTransport';
 import { getFleetCargoCapacity, getFleetLstCapacity, getFleetSpeed } from '../../engine/simulation';
@@ -673,7 +680,11 @@ const FleetPanel: React.FC = () => {
   const tacticalTargeting = useGameStore((s) => s.tacticalTargeting);
   const startTacticalTargeting = useGameStore((s) => s.startTacticalTargeting);
   const setTacticalAirstrikeMode = useGameStore((s) => s.setTacticalAirstrikeMode);
+  const setTacticalCustomSortie = useGameStore((s) => s.setTacticalCustomSortie);
   const cancelTacticalTargeting = useGameStore((s) => s.cancelTacticalTargeting);
+  const autoRefillCarrierFromBase = useGameStore((s) => s.autoRefillCarrierFromBase);
+  const transferShipAircraft = useGameStore((s) => s.transferShipAircraft);
+  const transferTransportAircraft = useGameStore((s) => s.transferTransportAircraft);
   const dispatchFleet = useGameStore((s) => s.dispatchFleet);
   const setFleetStandingOrder = useGameStore((s) => s.setFleetStandingOrder);
   const embarkDivision = useGameStore((s) => s.embarkDivision);
@@ -688,6 +699,8 @@ const FleetPanel: React.FC = () => {
   const [mission, setMission] = useState<FleetMission>('MOVE');
   const [autoLoop, setAutoLoop] = useState(false);
   const [preferredAirMode, setPreferredAirMode] = useState<AirstrikeMode>('ALL');
+  const [showCustomSortie, setShowCustomSortie] = useState(false);
+  const [showCarrierManualTransfer, setShowCarrierManualTransfer] = useState(false);
 
   const factionBases = Object.values(bases).filter((b) => !isNeutral(b.faction, playerFaction, scenarioId));
   const effectiveTarget = targetBaseId || factionBases.find((b) => b.id !== fleet?.baseId)?.id || '';
@@ -960,7 +973,7 @@ const FleetPanel: React.FC = () => {
                       disabled={opt.count === 0}
                       onClick={() => handleAirModeChange(opt.id)}
                       className={`rounded border px-1.5 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-40 ${
-                        activeAirMode === opt.id
+                        activeAirMode === opt.id && !(isAirstrikeActive && tacticalTargeting?.customSortieStock)
                           ? 'border-[#0369a1] bg-[#0369a1] text-white'
                           : 'border-[#2d6a9f]/40 bg-white text-[#163a5c] hover:bg-[#dbeafe]'
                       }`}
@@ -968,6 +981,111 @@ const FleetPanel: React.FC = () => {
                       {opt.label}
                     </button>
                   ))}
+                </div>
+
+                {/* Expandable Custom Sortie Squadron Composer */}
+                <div className="mt-1.5 border-t border-[#2d6a9f]/20 pt-1.5">
+                  <div className="flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomSortie((v) => !v)}
+                      className="text-[10px] font-bold text-[#0369a1] underline-offset-2 hover:underline"
+                    >
+                      {showCustomSortie
+                        ? t('panels.hangar.hideCustomSortie')
+                        : t('panels.hangar.showCustomSortie')}
+                    </button>
+                    {isAirstrikeActive && tacticalTargeting?.customSortieStock && (
+                      <button
+                        type="button"
+                        onClick={() => setTacticalCustomSortie(null)}
+                        className="rounded bg-[#163a5c]/10 px-1.5 py-0.5 text-[9px] font-bold text-[#163a5c] hover:bg-[#163a5c]/20"
+                      >
+                        {t('panels.hangar.resetAutoSortie')}
+                      </button>
+                    )}
+                  </div>
+
+                  {showCustomSortie && (() => {
+                    const embarkedStock = getFleetCombatAircraftStock(
+                      fleet,
+                      ships,
+                      completedTechIds,
+                      facSt?.customAircraftModels,
+                      facSt?.activeCustomAircraftIds
+                    );
+                    const autoPkg = composeSortiePackage(fleet, ships, completedTechIds, activeAirMode, {
+                      customModels: facSt?.customAircraftModels,
+                      activeCustomIds: facSt?.activeCustomAircraftIds,
+                    });
+                    const activeStock =
+                      isAirstrikeActive && tacticalTargeting?.customSortieStock
+                        ? tacticalTargeting.customSortieStock
+                        : autoPkg.stock;
+
+                    const updateModelCount = (mid: string, nextVal: number) => {
+                      const avail = embarkedStock[mid] ?? 0;
+                      const clamped = Math.max(0, Math.min(avail, nextVal));
+                      const nextMap = { ...activeStock, [mid]: clamped };
+                      if (!isAirstrikeActive) {
+                        startTacticalTargeting(fleet.id, 'AIRSTRIKE', activeAirMode);
+                      }
+                      setTacticalCustomSortie(nextMap);
+                    };
+
+                    const entries = Object.entries(embarkedStock)
+                      .filter(([, cnt]) => cnt > 0)
+                      .map(([mid, cnt]) => ({
+                        mid,
+                        avail: cnt,
+                        selected: activeStock[mid] ?? 0,
+                        model: findAircraftModel(mid, facSt?.customAircraftModels),
+                      }))
+                      .filter((e) => Boolean(e.model));
+
+                    return (
+                      <div className="mt-1.5 space-y-1">
+                        {entries.map((e) => (
+                          <div
+                            key={e.mid}
+                            className="flex items-center justify-between gap-1 rounded bg-white/80 px-1.5 py-1 font-mono text-[9px]"
+                          >
+                            <div className="min-w-0 truncate">
+                              <span className="font-bold text-[#102136]">
+                                {i18n.language === 'en' ? e.model!.englishName : e.model!.name}
+                              </span>{' '}
+                              <span className="text-[#5e4d36]">
+                                ({e.selected}/{e.avail} · {e.model!.combatRadiusKm}km)
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => updateModelCount(e.mid, e.selected - 5)}
+                                className="rounded border border-[#2d6a9f]/40 bg-[#eef6fb] px-1 py-0.5 text-[9px] font-bold"
+                              >
+                                -5
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateModelCount(e.mid, e.selected + 5)}
+                                className="rounded border border-[#2d6a9f]/40 bg-[#eef6fb] px-1 py-0.5 text-[9px] font-bold"
+                              >
+                                +5
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => updateModelCount(e.mid, e.avail)}
+                                className="rounded border border-[#2d6a9f]/40 bg-[#dbeafe] px-1 py-0.5 text-[9px] font-bold"
+                              >
+                                MAX
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -1155,6 +1273,194 @@ const FleetPanel: React.FC = () => {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Docked Carrier Hangar Refill & Manual Transfer */}
+      {isFriendly && fleet.baseId && (() => {
+        const dockBase = bases[fleet.baseId];
+        const carriers = fleetShips.filter((s) => s.status === 'ACTIVE' && s.airWing.maxCapacity > 0);
+        if (!dockBase || dockBase.faction !== playerFaction || carriers.length === 0) return null;
+        const facState = factions[playerFaction];
+        const baseStock = dockBase.aircraftStock ?? {};
+        const baseTotal = getAircraftStockTotal(baseStock);
+        const isEn = i18n.language === 'en';
+
+        return (
+          <div className="rounded border border-[#2d6a9f]/45 bg-[#eef6fb] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold text-[#102136]">
+                <Plane className="h-4 w-4 text-[#0369a1]" />
+                <span>{t('panels.hangar.carrierHangarTitle')}</span>
+              </div>
+              <span className="font-mono text-[10px] text-[#2c4a66]">
+                {t('panels.hangar.baseAvailable', { count: baseTotal })}
+              </span>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => autoRefillCarrierFromBase(fleet.id)}
+                className="navy-btn flex-1 rounded px-2.5 py-1.5 text-[10px] font-bold"
+              >
+                {t('panels.hangar.autoRefillUpgradeBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCarrierManualTransfer((v) => !v)}
+                className="rounded border border-[#2d6a9f]/50 bg-white px-2 py-1.5 text-[10px] font-bold text-[#163a5c] hover:bg-[#dbeafe]"
+              >
+                {showCarrierManualTransfer
+                  ? t('panels.hangar.hideManualTransfer')
+                  : t('panels.hangar.showManualTransfer')}
+              </button>
+            </div>
+
+            {showCarrierManualTransfer && (
+              <div className="mt-2 space-y-2 border-t border-[#2d6a9f]/25 pt-2">
+                {carriers.map((cv) => {
+                  const cvStock = cv.airWing.stock ?? {};
+                  const cvTotal = getAircraftStockTotal(cvStock);
+                  const allModelIds = Array.from(
+                    new Set([...Object.keys(cvStock), ...Object.keys(baseStock)])
+                  ).filter((mid) => (cvStock[mid] ?? 0) > 0 || (baseStock[mid] ?? 0) > 0);
+
+                  return (
+                    <div key={cv.id} className="rounded border border-[#2d6a9f]/30 bg-white p-2">
+                      <div className="mb-1 flex items-center justify-between text-[10px] font-bold text-[#102136]">
+                        <span>{getShipName(cv)}</span>
+                        <span className="font-mono text-[#0369a1]">
+                          {cvTotal}/{cv.airWing.maxCapacity}
+                        </span>
+                      </div>
+                      {allModelIds.length === 0 ? (
+                        <div className="text-[9px] text-[#5e4d36]">
+                          {t('panels.hangar.noAircraftAvailable')}
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          {allModelIds.map((mid) => {
+                            const m = findAircraftModel(mid, facState?.customAircraftModels);
+                            if (!m) return null;
+                            const onShip = cvStock[mid] ?? 0;
+                            const inBase = baseStock[mid] ?? 0;
+                            return (
+                              <div
+                                key={mid}
+                                className="flex items-center justify-between gap-1 font-mono text-[9px]"
+                              >
+                                <span className="min-w-0 truncate text-[#102136]">
+                                  {isEn ? m.englishName : m.name} ({onShip} / {t('panels.hangar.baseShort')}:{inBase})
+                                </span>
+                                <div className="flex shrink-0 gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={onShip <= 0}
+                                    onClick={() => transferShipAircraft(cv.id, dockBase.id, mid, -5)}
+                                    className="rounded border border-[#8c6d3f]/50 bg-[#faf3e3] px-1.5 py-0.5 font-bold disabled:opacity-35"
+                                  >
+                                    -5
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={inBase <= 0 || cvTotal >= cv.airWing.maxCapacity}
+                                    onClick={() => transferShipAircraft(cv.id, dockBase.id, mid, 5)}
+                                    className="rounded border border-[#2d6a9f]/50 bg-[#eef6fb] px-1.5 py-0.5 font-bold disabled:opacity-35"
+                                  >
+                                    +5
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* AO Transport Aircraft Cargo (Crated aircraft — transport only, cannot sortie) */}
+      {isFriendly && (() => {
+        const transportCap = getFleetTransportAircraftCapacity(fleet, ships);
+        if (transportCap <= 0) return null;
+        const facState = factions[playerFaction];
+        const cargoStock = fleet.cargoAircraft ?? {};
+        const cargoTotal = getAircraftStockTotal(cargoStock);
+        const dockBase = fleet.baseId ? bases[fleet.baseId] : null;
+        const canTransfer = Boolean(dockBase && dockBase.faction === playerFaction);
+        const baseStock = canTransfer ? (dockBase!.aircraftStock ?? {}) : {};
+        const isEn = i18n.language === 'en';
+        const allModelIds = Array.from(
+          new Set([...Object.keys(cargoStock), ...Object.keys(baseStock)])
+        ).filter((mid) => (cargoStock[mid] ?? 0) > 0 || (baseStock[mid] ?? 0) > 0);
+
+        return (
+          <div className="rounded border border-[#8c6d3f]/50 bg-[#faf3e3] p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold text-[#102136]">
+                <Package className="h-4 w-4 text-[#8c6d3f]" />
+                <span>{t('panels.hangar.transportAircraftTitle')}</span>
+              </div>
+              <span className="font-mono text-[10px] font-bold text-[#5e4d36]">
+                {cargoTotal}/{transportCap}
+              </span>
+            </div>
+            <div className="mt-0.5 text-[9px] text-[#6b5a42]">
+              {t('panels.hangar.transportNoSortieNote')}
+            </div>
+
+            {allModelIds.length === 0 ? (
+              <div className="mt-1.5 text-[10px] text-[#5e4d36]">
+                {t('panels.hangar.noAircraftAvailable')}
+              </div>
+            ) : (
+              <div className="mt-1.5 space-y-1">
+                {allModelIds.map((mid) => {
+                  const m = findAircraftModel(mid, facState?.customAircraftModels);
+                  if (!m) return null;
+                  const onAo = cargoStock[mid] ?? 0;
+                  const inBase = baseStock[mid] ?? 0;
+                  return (
+                    <div
+                      key={mid}
+                      className="flex items-center justify-between gap-1 rounded bg-[#fffaf0] px-2 py-1 font-mono text-[9px]"
+                    >
+                      <span className="min-w-0 truncate text-[#102136]">
+                        {isEn ? m.englishName : m.name} ({onAo}
+                        {canTransfer ? ` / ${t('panels.hangar.baseShort')}:${inBase}` : ''})
+                      </span>
+                      {canTransfer && dockBase && (
+                        <div className="flex shrink-0 gap-1">
+                          <button
+                            type="button"
+                            disabled={onAo <= 0}
+                            onClick={() => transferTransportAircraft(fleet.id, dockBase.id, mid, -5)}
+                            className="rounded border border-[#8c6d3f]/50 bg-[#faf3e3] px-1.5 py-0.5 font-bold disabled:opacity-35"
+                          >
+                            -5
+                          </button>
+                          <button
+                            type="button"
+                            disabled={inBase <= 0 || cargoTotal >= transportCap}
+                            onClick={() => transferTransportAircraft(fleet.id, dockBase.id, mid, 5)}
+                            className="rounded border border-[#2d6a9f]/50 bg-[#eef6fb] px-1.5 py-0.5 font-bold disabled:opacity-35"
+                          >
+                            +5
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

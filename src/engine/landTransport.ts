@@ -620,7 +620,7 @@ export function quoteShipment(state: GameState, line: LandLine, reverse: boolean
 
 export function dispatchLand(state: GameState, id: string, reverse: boolean): Partial<GameState> {
   const line = LAND_LINES.find((item) => item.id === id);
-  if (!line || state.screen !== 'PLAYING' || state.winner || state.activeBattle || state.council) return {};
+  if (!line || state.screen !== 'PLAYING' || state.winner || state.activeBattle) return {};
   const job = quoteShipment(state, line, reverse);
   if (!job) return {};
   const landShipments = [...state.landShipments, job];

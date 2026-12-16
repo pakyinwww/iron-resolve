@@ -5,7 +5,6 @@ import {
   Cpu,
   Droplets,
   FastForward,
-  Flag,
   Hammer,
   LogOut,
   Pause,
@@ -111,13 +110,6 @@ export const TopCommandBar: React.FC = () => {
           <span className="font-bold text-white">
             {pf.resources.aluminum.toLocaleString(numLocale)}
           </span>
-        </div>
-        <div className="hidden h-4 w-px bg-[#c5a059]/40 xl:block" />
-        <div className="hidden shrink-0 items-center gap-1 xl:flex" title={t('hud.resources.politicsTitle')}>
-          <Flag className="h-3.5 w-3.5 shrink-0 text-[#d4b26a]" />
-          <span className="text-[#a8bdd1]">{t('hud.resources.politicsShort')}</span>
-          <span className="font-bold text-[#f5d57a]">{pf.politicalCapital}</span>
-          <span className="text-[#8ba3ba]">({pf.navyBudgetShare}%)</span>
         </div>
       </div>
 

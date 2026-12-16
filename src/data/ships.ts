@@ -1,4 +1,5 @@
 import { Ship, ShipBlueprint } from '../types/game';
+import { getActiveAircraftModel, syncAirWingCounts } from './aircraft';
 
 export const SHIP_BLUEPRINTS: ShipBlueprint[] = [
   // ================= IJN BLUEPRINTS =================
@@ -889,16 +890,50 @@ export function createShipFromBlueprint(
     daysRemaining?: number;
     exp?: number;
     customBlueprints?: ShipBlueprint[];
+    emptyAirWing?: boolean;
+    completedTechIds?: string[];
   }
 ): Ship {
   const bp =
     typeof blueprintOrId === 'string'
       ? getBlueprint(blueprintOrId, opts?.customBlueprints)
       : blueprintOrId;
-  const fighters = Math.floor(bp.airCapacity * 0.42);
-  const diveBombers = Math.floor(bp.airCapacity * 0.32);
-  const torpedoBombers = Math.max(0, bp.airCapacity - fighters - diveBombers);
+  const emptyAir = Boolean(opts?.emptyAirWing);
+  const fighters = emptyAir ? 0 : Math.floor(bp.airCapacity * 0.42);
+  const diveBombers = emptyAir ? 0 : Math.floor(bp.airCapacity * 0.32);
+  const torpedoBombers = emptyAir ? 0 : Math.max(0, bp.airCapacity - fighters - diveBombers);
   const seaplaneCap = bp.seaplaneCapacity ?? 0;
+
+  let airWing: Ship['airWing'] = {
+    fighters,
+    diveBombers,
+    torpedoBombers,
+    maxCapacity: bp.airCapacity,
+    seaplanes: seaplaneCap,
+    maxSeaplanes: seaplaneCap,
+  };
+
+  if (bp.airCapacity > 0) {
+    if (emptyAir) {
+      airWing = { ...airWing, stock: {} };
+    } else {
+      const techIds = opts?.completedTechIds ?? [];
+      const stock: Record<string, number> = {};
+      if (fighters > 0) {
+        const fm = getActiveAircraftModel(bp.faction, 'FIGHTER', techIds);
+        stock[fm.id] = fighters;
+      }
+      if (diveBombers > 0) {
+        const dm = getActiveAircraftModel(bp.faction, 'DIVE_BOMBER', techIds);
+        stock[dm.id] = (stock[dm.id] ?? 0) + diveBombers;
+      }
+      if (torpedoBombers > 0) {
+        const tm = getActiveAircraftModel(bp.faction, 'TORPEDO_BOMBER', techIds);
+        stock[tm.id] = (stock[tm.id] ?? 0) + torpedoBombers;
+      }
+      airWing = syncAirWingCounts({ ...airWing, stock });
+    }
+  }
 
   return {
     id: opts?.id ?? `ship_${bp.id}_${shipCounter++}`,
@@ -918,14 +953,7 @@ export function createShipFromBlueprint(
     maxFuel: bp.maxFuel,
     ammo: bp.maxAmmo,
     maxAmmo: bp.maxAmmo,
-    airWing: {
-      fighters,
-      diveBombers,
-      torpedoBombers,
-      maxCapacity: bp.airCapacity,
-      seaplanes: seaplaneCap,
-      maxSeaplanes: seaplaneCap,
-    },
+    airWing,
     cargoCapacity: bp.cargoCapacity,
     exp: opts?.exp ?? 25,
     status: opts?.status ?? 'ACTIVE',

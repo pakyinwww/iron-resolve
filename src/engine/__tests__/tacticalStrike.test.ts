@@ -51,7 +51,18 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     expect(allInfo.radiusPx).toBe(dbInfo.radiusPx);
     expect(allInfo.radiusKm).toBe(740);
 
-    // Researching air_1 upgrades D3A -> D4Y Suisei and B5N -> B6N Tenzan, expanding radius
+    // Researching air_1 unlocks D4Y Suisei & B6N Tenzan, but carriers keep old D3A/B5N until re-equipped!
+    const beforeReequipDb = getFleetAirGroupInfo(cvFleet, state.ships, ['air_1'], 'DIVE_BOMBER');
+    expect(beforeReequipDb.diveBomberModel.id).toBe('ijn_d4y');
+    expect(beforeReequipDb.radiusPx).toBe(dbInfo.radiusPx);
+
+    // Re-equip carriers in cvFleet with D4Y & B6N -> combat radius visibly expands
+    for (const sid of cvFleet.shipIds) {
+      const sh = state.ships[sid];
+      if (sh.airWing.maxCapacity > 0) {
+        sh.airWing.stock = { ijn_a7m: 20, ijn_d4y: 20, ijn_b6n: 20 };
+      }
+    }
     const upgradedDb = getFleetAirGroupInfo(cvFleet, state.ships, ['air_1'], 'DIVE_BOMBER');
     const upgradedTb = getFleetAirGroupInfo(cvFleet, state.ships, ['air_1'], 'TORPEDO_BOMBER');
     expect(upgradedDb.diveBomberModel.id).toBe('ijn_d4y');

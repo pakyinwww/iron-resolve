@@ -30,8 +30,8 @@ export const FACTION_META: Record<
   }
 > = {
   IJN: {
-    name: '大日本帝國大本營',
-    shortName: '日本大本營',
+    name: '大日本帝國政府',
+    shortName: '日本政府',
     hqBaseId: 'kure',
     alliance: 'AXIS',
     color: '#c0392b',
@@ -39,8 +39,8 @@ export const FACTION_META: Record<
     flagLabel: '旭日旗',
   },
   KMS: {
-    name: '德國國防軍最高統帥部 (OKW)',
-    shortName: '德國 OKW',
+    name: '德意志國政府',
+    shortName: '德國政府',
     hqBaseId: 'kiel',
     alliance: 'AXIS',
     color: '#5c6670',
@@ -48,8 +48,8 @@ export const FACTION_META: Record<
     flagLabel: '鐵十字',
   },
   USN: {
-    name: '美軍參謀長聯席會議 (JCS)',
-    shortName: '美國聯軍',
+    name: '美利堅合眾國政府',
+    shortName: '美國政府',
     hqBaseId: 'san_francisco',
     alliance: 'ALLIES',
     color: '#1f6aa5',
@@ -57,8 +57,8 @@ export const FACTION_META: Record<
     flagLabel: '星條旗',
   },
   USSR: {
-    name: '蘇聯最高統帥部 (Stavka)',
-    shortName: '蘇聯紅軍',
+    name: '蘇維埃聯邦政府',
+    shortName: '蘇聯政府',
     hqBaseId: 'murmansk',
     alliance: 'ALLIES',
     color: '#d97706',
@@ -66,8 +66,8 @@ export const FACTION_META: Record<
     flagLabel: '紅星旗',
   },
   RN: {
-    name: '大英帝國聯合參謀部',
-    shortName: '大英帝國',
+    name: '大英帝國政府',
+    shortName: '英國政府',
     hqBaseId: 'scapa_flow',
     alliance: 'ALLIES',
     color: '#2e8b57',
@@ -222,6 +222,8 @@ export type BaseFacilityKey =
   | 'depotLevel'
   | 'factoryLevel';
 
+export type AircraftStock = Record<string, number>;
+
 export interface AirWing {
   fighters: number;
   diveBombers: number;
@@ -229,6 +231,8 @@ export interface AirWing {
   maxCapacity: number;
   seaplanes?: number;
   maxSeaplanes?: number;
+  /** Per-model aircraft hangar stock (sum <= maxCapacity). Cached counts above stay synced. */
+  stock?: AircraftStock;
 }
 
 export interface ShipBlueprint {
@@ -324,6 +328,8 @@ export interface Base {
   maxStockpile?: LocalStockpile;
   landFighters: number;
   landBombers: number;
+  /** Per-model base hangar stock (synced with landFighters / landBombers). */
+  aircraftStock?: AircraftStock;
   dailyOutput: Resources; // strategic resource generation
   neighbors: string[]; // sea lane connected base IDs
   strategicValue: number; // VP value
@@ -348,6 +354,8 @@ export interface Fleet {
   cargoFuel: number;
   cargoAmmo: number;
   cargo?: Partial<Record<CargoResourceKey, number>>;
+  /** Crated / transported aircraft carried by AO transport ships (cannot launch strikes). */
+  cargoAircraft?: AircraftStock;
   embarkedDivisionIds?: string[]; // ArmyDivision IDs currently aboard LST ships in this fleet
   standingOrder?: StandingOrder | null;
   standingOrderLeg?: 'OUTBOUND' | 'RETURN' | null;
@@ -375,6 +383,8 @@ export interface AircraftModel {
   attackPower: number;
   requiredTechId?: string;
   isCustom?: boolean;
+  /** Optional explicit per-aircraft production cost (funds + local aluminum). */
+  unitCost?: { funds: number; aluminum: number };
 }
 
 export type TacticalOrderType = 'SHELL' | 'SHORE_BOMBARD' | 'AIRSTRIKE';
@@ -383,6 +393,8 @@ export interface TacticalTargetingState {
   type: TacticalOrderType;
   fleetId: string;
   airstrikeMode: AirstrikeMode;
+  /** Optional player-customized per-model sortie package; null/undefined = auto-compose. */
+  customSortieStock?: AircraftStock | null;
 }
 
 export interface StrikeVisualEffect {
@@ -455,20 +467,7 @@ export interface StrategicOperation {
   type: 'CAPTURE' | 'DEFEND';
   deadlineDay: number;
   rewardFunds: number;
-  rewardPoliticalCapital: number;
   status: 'ACTIVE' | 'COMPLETED' | 'FAILED';
-}
-
-export interface CouncilState {
-  isOpen: boolean;
-  quarter: number;
-  armyShare: number; // 30..70 (%)
-  navyShare: number; // 30..70 (%)
-  negotiationAttemptsLeft: number;
-  negotiationLog: string[];
-  proposedOperationTargetId: string | null;
-  budgetAllocated: boolean;
-  quarterlyPool: Resources;
 }
 
 export interface BattleShipSnapshot {
@@ -560,8 +559,6 @@ export interface ScenarioDefinition {
 export interface FactionState {
   faction: Faction;
   resources: Resources;
-  politicalCapital: number; // 0..100
-  navyBudgetShare: number; // percentage 30..70
   completedTechIds: string[];
   activeResearch: ActiveResearch | null;
   customShipBlueprints?: ShipBlueprint[];
@@ -599,7 +596,6 @@ export interface GameState {
   divisions: Record<string, ArmyDivision>;
   admirals: Record<string, Admiral>;
   telegrams: TelegramMessage[];
-  council: CouncilState | null;
   activeBattle: BattleState | null;
   selectedBaseId: string | null;
   selectedFleetId: string | null;

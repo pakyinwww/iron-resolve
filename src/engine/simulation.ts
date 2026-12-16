@@ -1,3 +1,15 @@
+import {
+  AIRCRAFT_PRODUCTION_BATCH,
+  getAircraftRequiredIndustryLevel,
+  getAircraftStockTotal,
+  getAircraftUnitCost,
+  getBaseMaxAircraft,
+  getUnlockedAircraftModels,
+  hydrateBaseAircraftStock,
+  hydrateShipAirWingStock,
+  refillCarrierFromBaseHangar,
+  syncBaseAircraftCounts,
+} from '../data/aircraft';
 import { formatGameDate } from '../data/scenarios';
 import {
   controlsLine,
@@ -45,7 +57,6 @@ import {
   stepArmyDaily,
 } from './army';
 import { advanceBattlePhase, applyBattleResult, getFactionTechBonuses, initiateBattle } from './battle';
-import { createCouncilSession } from './council';
 import {
   getBaseDailyFoodOutput,
   getBaseEffectiveDailyOutput,
@@ -126,7 +137,7 @@ export function getFleetLstCapacity(
  * Automatically pauses (speed = 0) on naval encounter, council meeting, or victory.
  */
 export function advanceOneDay(prevState: GameState): GameState {
-  if (prevState.activeBattle || prevState.council || prevState.winner) {
+  if (prevState.activeBattle || prevState.winner) {
     return prevState;
   }
 
@@ -157,12 +168,19 @@ export function advanceOneDay(prevState: GameState): GameState {
       ...hydrated,
       stockpile: { ...hydrated.stockpile! },
       maxStockpile: { ...hydrated.maxStockpile! },
+      ...(hydrated.aircraftStock ? { aircraftStock: { ...hydrated.aircraftStock } } : {}),
     };
   }
 
   const ships: Record<string, Ship> = {};
   for (const [k, s] of Object.entries(prevState.ships)) {
-    ships[k] = { ...s, airWing: { ...s.airWing } };
+    ships[k] = {
+      ...s,
+      airWing: {
+        ...s.airWing,
+        ...(s.airWing.stock ? { stock: { ...s.airWing.stock } } : {}),
+      },
+    };
   }
 
   const fleets: Record<string, Fleet> = {};
@@ -173,6 +191,7 @@ export function advanceOneDay(prevState: GameState): GameState {
       route: [...f.route],
       embarkedDivisionIds: f.embarkedDivisionIds ? [...f.embarkedDivisionIds] : [],
       cargo: f.cargo ? { ...f.cargo } : undefined,
+      cargoAircraft: f.cargoAircraft ? { ...f.cargoAircraft } : undefined,
       standingOrder: f.standingOrder
         ? {
             ...f.standingOrder,
@@ -254,19 +273,18 @@ export function advanceOneDay(prevState: GameState): GameState {
 
   for (const base of Object.values(bases)) {
     const fState = factions[base.faction];
-    const share = fState.navyBudgetShare / 100;
     const econMult = 1 + (factionTechMap[base.faction]?.economyOutput ?? 0) / 100;
     const eff = getBaseEffectiveDailyOutput(base);
 
-    // National funds accrue to central treasury
-    fState.resources.funds += Math.round(eff.funds * share * econMult);
+    // National funds accrue to central government treasury
+    fState.resources.funds += Math.round(eff.funds * econMult);
 
     // Physical resources (steel, oil, aluminum) stay in each base's local warehouse
     const stock = base.stockpile!;
     const cap = base.maxStockpile!;
-    stock.steel = Math.min(cap.steel, stock.steel + Math.round(eff.steel * share * econMult));
-    stock.oil = Math.min(cap.oil, stock.oil + Math.round(eff.oil * share * econMult));
-    stock.aluminum = Math.min(cap.aluminum, stock.aluminum + Math.round(eff.aluminum * share * econMult));
+    stock.steel = Math.min(cap.steel, stock.steel + Math.round(eff.steel * econMult));
+    stock.oil = Math.min(cap.oil, stock.oil + Math.round(eff.oil * econMult));
+    stock.aluminum = Math.min(cap.aluminum, stock.aluminum + Math.round(eff.aluminum * econMult));
 
     // Local fuel/ammo trickle at HQ, Oil Hubs, and industrial factories
     if (base.isHQ || eff.oil >= 120) {
@@ -292,18 +310,51 @@ export function advanceOneDay(prevState: GameState): GameState {
         ship.status = 'ACTIVE';
         ship.daysRemaining = 0;
         const hq = ship.baseId ? bases[ship.baseId] : null;
+        let carrierShortage = false;
+        if (ship.airWing.maxCapacity > 0 && hq && hq.faction === ship.faction) {
+          const facState = factions[ship.faction];
+          const hydratedBase = hydrateBaseAircraftStock(
+            hq,
+            facState.completedTechIds,
+            facState.customAircraftModels,
+            facState.activeCustomAircraftIds
+          );
+          const hydratedShip = ship.airWing.stock
+            ? ship
+            : { ...ship, airWing: { ...ship.airWing, stock: {} } };
+          const res = refillCarrierFromBaseHangar(
+            hydratedShip,
+            hydratedBase,
+            facState.customAircraftModels
+          );
+          ships[ship.id] = res.ship;
+          bases[hq.id] = res.base;
+          const loaded = getAircraftStockTotal(res.ship.airWing.stock);
+          if (loaded < res.ship.airWing.maxCapacity) {
+            carrierShortage = true;
+          }
+        }
         if (ship.faction === prevState.playerFaction) {
-          const shipName = getShipName(ship);
+          const finalShip = ships[ship.id];
+          const shipName = getShipName(finalShip);
+          const baseName = hq ? getBaseName(hq) : i18n.t('telegrams.dockyardFallback');
+          const loaded = getAircraftStockTotal(finalShip.airWing.stock);
+          const shortageNote = carrierShortage
+            ? ` ${i18n.t('telegrams.carrierAirShortageNote', {
+                loaded,
+                cap: finalShip.airWing.maxCapacity,
+              })}`
+            : '';
           telegrams = pushTelegram(
             telegrams,
             nextDay,
             dateStr,
             i18n.t('telegrams.shipBuiltTitle', { ship: shipName }),
-            i18n.t('telegrams.shipBuiltBody', {
-              className: getShipClassName(ship),
+            `${i18n.t('telegrams.shipBuiltBody', {
+              className: getShipClassName(finalShip),
               ship: shipName,
-              base: hq ? getBaseName(hq) : i18n.t('telegrams.dockyardFallback'),
-            }),
+              base: baseName,
+            })}${shortageNote}`,
             'CONSTRUCTION'
           );
         }
@@ -391,21 +442,9 @@ export function advanceOneDay(prevState: GameState): GameState {
           const shipFood = sh.shipClass === 'BB' || sh.shipClass === 'CV' ? 4 : 2;
           base.food = Math.max(0, (base.food ?? 0) - shipFood);
 
-          // Replenish carrier aircraft using national aluminum
-          const currentPlanes =
-            sh.airWing.fighters + sh.airWing.diveBombers + sh.airWing.torpedoBombers;
-          if (sh.airWing.maxCapacity > 0 && currentPlanes < sh.airWing.maxCapacity && factions[fleet.faction].resources.aluminum >= 20) {
-            const add = Math.min(4, sh.airWing.maxCapacity - currentPlanes);
-            sh.airWing.fighters += Math.ceil(add * 0.4);
-            sh.airWing.diveBombers += Math.floor(add * 0.3);
-            sh.airWing.torpedoBombers += Math.max(
-              0,
-              add - Math.ceil(add * 0.4) - Math.floor(add * 0.3)
-            );
-            factions[fleet.faction].resources.aluminum -= add * 5;
-          }
-
-          // Replenish reconnaissance seaplanes using national aluminum
+          // Note: Carrier combat aircraft are replenished from the docked base hangar
+          // (manual/auto-refill button for player, automatic in AI turn for AI factions).
+          // Replenish reconnaissance seaplanes using national aluminum (independent simplified pool).
           const maxSeaplanes = sh.airWing.maxSeaplanes ?? 0;
           const curSeaplanes = sh.airWing.seaplanes ?? 0;
           if (maxSeaplanes > 0 && curSeaplanes < maxSeaplanes && factions[fleet.faction].resources.aluminum >= 10) {
@@ -730,10 +769,6 @@ export function advanceOneDay(prevState: GameState): GameState {
       if (target && getAlliance(target.faction) === getAlliance(fac)) {
         op.status = 'COMPLETED';
         factions[fac].resources.funds += op.rewardFunds;
-        factions[fac].politicalCapital = Math.min(
-          100,
-          factions[fac].politicalCapital + op.rewardPoliticalCapital
-        );
         if (fac === prevState.playerFaction) {
           telegrams = pushTelegram(
             telegrams,
@@ -742,14 +777,12 @@ export function advanceOneDay(prevState: GameState): GameState {
             i18n.t('telegrams.opCompletedTitle', { title: getOperationTitle(op, bases) }),
             i18n.t('telegrams.opCompletedBody', {
               funds: op.rewardFunds,
-              politics: op.rewardPoliticalCapital,
             }),
             'COUNCIL'
           );
         }
       } else if (nextDay >= op.deadlineDay) {
         op.status = 'FAILED';
-        factions[fac].politicalCapital = Math.max(0, factions[fac].politicalCapital - 15);
         if (fac === prevState.playerFaction) {
           telegrams = pushTelegram(
             telegrams,
@@ -884,15 +917,6 @@ export function advanceOneDay(prevState: GameState): GameState {
     }
   }
 
-  // 10. Quarterly Council Meeting (Day 91, 181, 271...)
-  if (nextDay > 1 && (nextDay - 1) % 90 === 0) {
-    nextState = {
-      ...nextState,
-      speed: 0,
-      council: createCouncilSession(nextState),
-    };
-  }
-
   return {
     ...nextState,
     factions: syncFactionResourceTotals(nextState.factions, nextState.bases),
@@ -983,6 +1007,107 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
           },
         };
       }
+    }
+  }
+
+  // B2. AI Aircraft Hangar Production & Docked Carrier Auto-Refill
+  const aiCustomModels = factions[aiFaction].customAircraftModels;
+  const aiUnlockedModels = getUnlockedAircraftModels(
+    aiFaction,
+    factions[aiFaction].completedTechIds,
+    aiCustomModels
+  );
+  if (state.dayCount % 8 === 0 && aiUnlockedModels.length > 0 && factions[aiFaction].resources.funds > 1000) {
+    // Pick a friendly base with airfield & local aluminum that has hangar room
+    const prodBase = Object.values(nextBases).find((b) => {
+      if (b.faction !== aiFaction || b.airfieldLevel < 1 || !b.stockpile) return false;
+      const cap = getBaseMaxAircraft(b);
+      const cur = getAircraftStockTotal(b.aircraftStock);
+      return cap - cur >= AIRCRAFT_PRODUCTION_BATCH && b.stockpile.aluminum >= 220;
+    });
+    if (prodBase && prodBase.stockpile) {
+      const indLv = prodBase.industryLevel ?? 1;
+      const eligible = aiUnlockedModels.filter((m) => getAircraftRequiredIndustryLevel(m) <= indLv);
+      if (eligible.length > 0) {
+        // Rotate between Fighter, Dive Bomber, Torpedo Bomber using latest unlocked per role
+        const roleOrder: Array<'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER'> = [
+          'FIGHTER',
+          'DIVE_BOMBER',
+          'TORPEDO_BOMBER',
+        ];
+        const desiredRole = roleOrder[Math.floor(state.dayCount / 8) % roleOrder.length];
+        const roleModels = eligible
+          .filter((m) => m.role === desiredRole)
+          .sort((a, b) => b.attackPower - a.attackPower);
+        const pick = roleModels[0] ?? eligible[eligible.length - 1];
+        const unit = getAircraftUnitCost(pick);
+        const batchFunds = unit.funds * AIRCRAFT_PRODUCTION_BATCH;
+        const batchAlum = unit.aluminum * AIRCRAFT_PRODUCTION_BATCH;
+        if (
+          factions[aiFaction].resources.funds >= batchFunds &&
+          prodBase.stockpile.aluminum >= batchAlum
+        ) {
+          const hydBase = hydrateBaseAircraftStock(
+            prodBase,
+            factions[aiFaction].completedTechIds,
+            aiCustomModels,
+            factions[aiFaction].activeCustomAircraftIds
+          );
+          const nextStock = { ...(hydBase.aircraftStock ?? {}) };
+          nextStock[pick.id] = (nextStock[pick.id] ?? 0) + AIRCRAFT_PRODUCTION_BATCH;
+          nextBases[prodBase.id] = syncBaseAircraftCounts(
+            {
+              ...hydBase,
+              aircraftStock: nextStock,
+              stockpile: {
+                ...prodBase.stockpile,
+                aluminum: prodBase.stockpile.aluminum - batchAlum,
+              },
+            },
+            aiCustomModels
+          );
+          factions[aiFaction] = {
+            ...factions[aiFaction],
+            resources: {
+              ...factions[aiFaction].resources,
+              funds: factions[aiFaction].resources.funds - batchFunds,
+            },
+          };
+        }
+      }
+    }
+  }
+
+  // Docked AI carriers refill & upgrade from their docked base hangar
+  for (const fl of Object.values(fleets)) {
+    if (fl.faction !== aiFaction || !fl.baseId) continue;
+    const dockBase = nextBases[fl.baseId];
+    if (!dockBase || dockBase.faction !== aiFaction) continue;
+    let curBase = hydrateBaseAircraftStock(
+      dockBase,
+      factions[aiFaction].completedTechIds,
+      aiCustomModels,
+      factions[aiFaction].activeCustomAircraftIds
+    );
+    let baseChanged = false;
+    for (const sid of fl.shipIds) {
+      const sh = ships[sid];
+      if (!sh || sh.status !== 'ACTIVE' || sh.airWing.maxCapacity <= 0) continue;
+      const hydShip = hydrateShipAirWingStock(
+        sh,
+        factions[aiFaction].completedTechIds,
+        aiCustomModels,
+        factions[aiFaction].activeCustomAircraftIds
+      );
+      const res = refillCarrierFromBaseHangar(hydShip, curBase, aiCustomModels);
+      if (res.addedCount > 0 || res.swappedCount > 0) {
+        ships[sid] = res.ship;
+        curBase = res.base;
+        baseChanged = true;
+      }
+    }
+    if (baseChanged) {
+      nextBases[fl.baseId] = curBase;
     }
   }
 

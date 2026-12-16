@@ -16,6 +16,7 @@ import {
   Ship,
 } from '../types/game';
 import { ADMIRAL_TEMPLATES } from './admirals';
+import { hydrateBaseAircraftStock, hydrateShipAirWingStock } from './aircraft';
 import { BASE_TEMPLATES } from './bases';
 import { createRegiment } from './regiments';
 import { createShipFromBlueprint } from './ships';
@@ -451,8 +452,6 @@ export function createInitialGameState(
       resources: isAlt
         ? { funds: 13000, steel: 10500, oil: 11500, aluminum: 4800 }
         : { funds: 8200, steel: 7000, oil: 7800, aluminum: 3000 },
-      politicalCapital: 68,
-      navyBudgetShare: 54,
       completedTechIds:
         fac === 'USN' || fac === 'RN'
           ? Array.from(new Set([...baseTech, 'radar_1']))
@@ -465,7 +464,6 @@ export function createInitialGameState(
         type: 'CAPTURE',
         deadlineDay: 90,
         rewardFunds: 5500,
-        rewardPoliticalCapital: 20,
         status: 'ACTIVE',
       },
       victoryPoints: Object.values(bases)
@@ -557,6 +555,18 @@ export function createInitialGameState(
     fl.embarkedDivisionIds = [];
   }
 
+  // Hydrate per-model aircraft hangar stocks for all bases and carriers
+  for (const [bid, base] of Object.entries(bases)) {
+    const techIds = syncedFactions[base.faction]?.completedTechIds ?? [];
+    bases[bid] = hydrateBaseAircraftStock(base, techIds);
+  }
+  for (const [sid, ship] of Object.entries(ships)) {
+    if (ship.airWing.maxCapacity > 0) {
+      const techIds = syncedFactions[ship.faction]?.completedTechIds ?? [];
+      ships[sid] = hydrateShipAirWingStock(ship, techIds);
+    }
+  }
+
   const dateStr = formatGameDate(scenario.startDate, 1);
   const firstPlayerFleet = Object.values(fleets).find((f) => f.faction === playerFaction);
 
@@ -593,7 +603,6 @@ export function createInitialGameState(
         read: false,
       },
     ],
-    council: null,
     activeBattle: null,
     selectedBaseId: FACTION_META[playerFaction].hqBaseId,
     selectedFleetId: firstPlayerFleet?.id ?? null,

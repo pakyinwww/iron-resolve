@@ -56,7 +56,6 @@ export const ArmyDivisionsPanel: React.FC = () => {
   const activeRegCount = Object.values(regiments ?? {}).filter(
     (r) => r.faction === playerFaction && r.status === 'ACTIVE'
   ).length;
-  const armyShare = 100 - (pf?.navyBudgetShare ?? 50);
 
   const selectedDiv = selectedDivisionId ? divisions?.[selectedDivisionId] ?? null : null;
 
@@ -275,9 +274,6 @@ export const ArmyDivisionsPanel: React.FC = () => {
           <span className="font-mono text-xs">
             {t('army.listSummary', { divs: myDivisions.length, regs: activeRegCount })}
           </span>
-        </div>
-        <div className="mt-2 rounded bg-white/80 p-2 font-mono text-[11px] text-[#3a2220]">
-          {t('panels.army.budgetShare', { share: armyShare })}
         </div>
         <p className="mt-1.5 text-[11px] text-[#5c3633]">{t('army.listHint')}</p>
       </div>

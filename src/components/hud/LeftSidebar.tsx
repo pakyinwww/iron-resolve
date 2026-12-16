@@ -2,7 +2,6 @@ import React from 'react';
 import {
   Anchor,
   FlaskConical,
-  Landmark,
   MapPin,
   Package,
   Radio,
@@ -25,7 +24,6 @@ export const LeftSidebar: React.FC = () => {
   const selectedFleetId = useGameStore((s) => s.selectedFleetId);
   const selectedDivisionId = useGameStore((s) => s.selectedDivisionId);
   const selectFleet = useGameStore((s) => s.selectFleet);
-  const openEmergencyCouncil = useGameStore((s) => s.openEmergencyCouncil);
   const telegrams = useGameStore((s) => s.telegrams);
 
   const playerFleets = Object.values(fleets).filter((f) => f.faction === playerFaction);
@@ -96,14 +94,6 @@ export const LeftSidebar: React.FC = () => {
             );
           })}
         </div>
-
-        <button
-          onClick={openEmergencyCouncil}
-          className="brass-btn mt-2.5 flex w-full items-center justify-center gap-1.5 rounded py-2 text-xs"
-        >
-          <Landmark className="h-4 w-4" />
-          {t(`hud.councilBtn.${playerFaction}`)}
-        </button>
       </div>
 
       {/* Quick Fleet Roster */}

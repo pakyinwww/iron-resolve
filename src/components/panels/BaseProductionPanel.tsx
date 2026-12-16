@@ -9,16 +9,25 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  AIRCRAFT_PRODUCTION_BATCH,
+  findAircraftModel,
+  getAircraftRequiredIndustryLevel,
+  getAircraftStockTotal,
+  getAircraftUnitCost,
+  getBaseMaxAircraft,
+  getUnlockedAircraftModels,
+} from '../../data/aircraft';
 import { ALL_REGIMENT_TYPES, REGIMENT_SPECS } from '../../data/regiments';
 import { SHIP_BLUEPRINTS } from '../../data/ships';
 import {
-  BASE_AIRCRAFT_PRODUCTION,
   BASE_SUPPLY_PRODUCTION,
   getRequiredIndustryLevelForShip,
   getRequiredPortLevel,
 } from '../../engine/economy';
 import { getFactionTechBonuses } from '../../engine/battle';
 import {
+  getBaseName,
   getBlueprintName,
   getShipClassLabel,
   getShipName,
@@ -33,19 +42,23 @@ interface BaseProductionPanelProps {
 }
 
 export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const playerFaction = useGameStore((s) => s.playerFaction);
   const factions = useGameStore((s) => s.factions);
+  const bases = useGameStore((s) => s.bases);
   const ships = useGameStore((s) => s.ships);
   const regiments = useGameStore((s) => s.regiments);
   const buildShip = useGameStore((s) => s.buildShip);
-  const recruitBaseAircraft = useGameStore((s) => s.recruitBaseAircraft);
+  const produceBaseAircraftModel = useGameStore((s) => s.produceBaseAircraftModel);
+  const ferryBaseAircraft = useGameStore((s) => s.ferryBaseAircraft);
   const produceBaseSupplies = useGameStore((s) => s.produceBaseSupplies);
   const buildRegiment = useGameStore((s) => s.buildRegiment);
   const buildCustomTankRegiment = useGameStore((s) => s.buildCustomTankRegiment);
 
   const [tab, setTab] = useState<ProductionTab>(base.portLevel >= 2 ? 'SHIPYARD' : 'SUPPLIES');
   const [customShipName, setCustomShipName] = useState('');
+  const [ferryModelId, setFerryModelId] = useState<string>('');
+  const [ferryTargetId, setFerryTargetId] = useState<string>('');
 
   const fState = factions[playerFaction];
   const stock = base.stockpile ?? { steel: 0, oil: 0, aluminum: 0 };
@@ -287,74 +300,250 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
       )}
 
       {/* ==================== TAB: AIRCRAFT ==================== */}
-      {tab === 'AIRCRAFT' && (
-        <div className="space-y-2">
-          <div className="rounded bg-[#efe4cc] px-2.5 py-1.5 font-mono text-[10px] text-[#3a2d1c]">
-            {t('panels.base.landAir')} <strong>{base.landFighters}</strong> ·{' '}
-            {t('panels.base.bombers')} <strong>{base.landBombers}</strong>
-          </div>
+      {tab === 'AIRCRAFT' && (() => {
+        const isEn = i18n.language === 'en';
+        const hangarStock = base.aircraftStock ?? {};
+        const hangarTotal = getAircraftStockTotal(hangarStock);
+        const hangarMax = getBaseMaxAircraft(base);
+        const hangarRoom = Math.max(0, hangarMax - hangarTotal);
+        const unlockedModels = getUnlockedAircraftModels(
+          playerFaction,
+          fState.completedTechIds,
+          fState.customAircraftModels
+        );
 
-          {(['fighters', 'bombers'] as const).map((type) => {
-            const spec = BASE_AIRCRAFT_PRODUCTION[type];
-            const hasAirfield = base.airfieldLevel >= spec.requiredAirfieldLevel;
-            const hasInd = industryLv >= spec.requiredIndustryLevel;
-            const canAfford =
-              hasAirfield &&
-              hasInd &&
-              fState.resources.funds >= spec.funds &&
-              stock.aluminum >= spec.aluminum;
+        const stockedEntries = Object.entries(hangarStock)
+          .filter(([, cnt]) => cnt > 0)
+          .map(([mid, cnt]) => ({
+            mid,
+            cnt,
+            model: findAircraftModel(mid, fState.customAircraftModels),
+          }))
+          .filter((e) => Boolean(e.model));
 
-            return (
-              <div
-                key={type}
-                className="flex items-center justify-between gap-2 rounded border border-[#8c6d3f]/35 bg-[#fffaf0] p-2.5"
-              >
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#102136]">
-                    <span>
-                      {type === 'fighters'
-                        ? t('panels.base.prodFightersTitle', { count: spec.count })
-                        : t('panels.base.prodBombersTitle', { count: spec.count })}
-                    </span>
-                    <span
-                      className={`rounded px-1 py-0.5 font-mono text-[9px] ${
-                        hasAirfield
-                          ? 'bg-[#e6dec8] text-[#102136]'
-                          : 'bg-[#8c1925]/15 text-[#8c1925]'
-                      }`}
-                    >
-                      {t('panels.base.reqAirfield', { level: spec.requiredAirfieldLevel })}
-                    </span>
-                    <span
-                      className={`rounded px-1 py-0.5 font-mono text-[9px] ${
-                        hasInd
-                          ? 'bg-[#e6dec8] text-[#102136]'
-                          : 'bg-[#8c1925]/15 text-[#8c1925]'
-                      }`}
-                    >
-                      {t('panels.base.reqIndustry', { level: spec.requiredIndustryLevel })}
-                    </span>
-                  </div>
-                  <div className="font-mono text-[9px] text-[#5e4d36]">
-                    {t('panels.base.prodAircraftCost', {
-                      funds: spec.funds,
-                      aluminum: spec.aluminum,
-                    })}
-                  </div>
-                </div>
+        const activeFerryModelId =
+          stockedEntries.some((e) => e.mid === ferryModelId)
+            ? ferryModelId
+            : (stockedEntries[0]?.mid ?? '');
+        const activeFerryEntry = stockedEntries.find((e) => e.mid === activeFerryModelId);
 
-                <button
-                  disabled={!canAfford}
-                  onClick={() => recruitBaseAircraft(base.id, type, spec.count)}
-                  className="brass-btn shrink-0 rounded px-2.5 py-1 text-[10px] font-bold disabled:opacity-45"
-                >
-                  {t('panels.base.produceBtn')}
-                </button>
+        const reachableFriendlyBases = activeFerryEntry?.model
+          ? Object.values(bases)
+              .filter((b) => {
+                if (b.id === base.id || b.faction !== playerFaction || b.airfieldLevel < 1) return false;
+                const dist = Math.hypot(b.x - base.x, b.y - base.y);
+                return dist <= activeFerryEntry.model!.combatRadiusPx;
+              })
+              .map((b) => ({
+                base: b,
+                distPx: Math.round(Math.hypot(b.x - base.x, b.y - base.y)),
+                room: Math.max(0, getBaseMaxAircraft(b) - getAircraftStockTotal(b.aircraftStock)),
+              }))
+              .sort((a, b) => a.distPx - b.distPx)
+          : [];
+
+        const activeFerryTargetId =
+          reachableFriendlyBases.some((r) => r.base.id === ferryTargetId)
+            ? ferryTargetId
+            : (reachableFriendlyBases[0]?.base.id ?? '');
+        const activeFerryTarget = reachableFriendlyBases.find((r) => r.base.id === activeFerryTargetId);
+
+        const roleLabel = (role: string) =>
+          role === 'FIGHTER'
+            ? t('panels.hangar.roleFighter')
+            : role === 'DIVE_BOMBER'
+              ? t('panels.hangar.roleDive')
+              : t('panels.hangar.roleTorpedo');
+
+        return (
+          <div className="space-y-2.5">
+            {/* Hangar Capacity Summary */}
+            <div className="rounded bg-[#efe4cc] px-2.5 py-1.5 font-mono text-[10px] text-[#3a2d1c]">
+              <div className="flex items-center justify-between">
+                <span>
+                  {t('panels.hangar.baseHangarTitle')} <strong>{hangarTotal}/{hangarMax}</strong>
+                </span>
+                <span>
+                  {t('panels.base.landAir')} <strong>{base.landFighters}</strong> ·{' '}
+                  {t('panels.base.bombers')} <strong>{base.landBombers}</strong>
+                </span>
               </div>
-            );
-          })}
-        </div>
-      )}
+              {base.airfieldLevel < 1 && (
+                <div className="mt-1 text-[#8c1925]">{t('panels.hangar.noAirfieldWarn')}</div>
+              )}
+            </div>
+
+            {/* Base-to-Base Ferry Section */}
+            {stockedEntries.length > 0 && (
+              <div className="rounded border border-[#2d6a9f]/35 bg-[#eef6fb] p-2 text-[10px] text-[#102136]">
+                <div className="mb-1.5 font-bold text-[#163a5c]">
+                  {t('panels.hangar.ferryTitle')}
+                </div>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <select
+                    value={activeFerryModelId}
+                    onChange={(e) => setFerryModelId(e.target.value)}
+                    className="w-full rounded border border-[#2d6a9f]/50 bg-white px-2 py-1 text-[10px]"
+                  >
+                    {stockedEntries.map((e) => (
+                      <option key={e.mid} value={e.mid}>
+                        [{roleLabel(e.model!.role)}] {isEn ? e.model!.englishName : e.model!.name} ({e.cnt}) · {e.model!.combatRadiusKm}km
+                      </option>
+                    ))}
+                  </select>
+
+                  {reachableFriendlyBases.length === 0 ? (
+                    <div className="text-[9px] text-[#5e4d36]">{t('panels.hangar.noFerryTargets')}</div>
+                  ) : (
+                    <>
+                      <select
+                        value={activeFerryTargetId}
+                        onChange={(e) => setFerryTargetId(e.target.value)}
+                        className="w-full rounded border border-[#2d6a9f]/50 bg-white px-2 py-1 text-[10px]"
+                      >
+                        {reachableFriendlyBases.map((r) => (
+                          <option key={r.base.id} value={r.base.id}>
+                            {getBaseName(r.base)} ({t('panels.hangar.roomLabel', { room: r.room })})
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-mono text-[9px] text-[#2c4a66]">
+                          {t('panels.hangar.ferryFuelHint')}
+                        </span>
+                        <div className="flex gap-1">
+                          <button
+                            type="button"
+                            disabled={
+                              !activeFerryEntry ||
+                              !activeFerryTarget ||
+                              activeFerryTarget.room <= 0 ||
+                              base.fuel < 2
+                            }
+                            onClick={() =>
+                              activeFerryEntry &&
+                              activeFerryTarget &&
+                              ferryBaseAircraft(
+                                base.id,
+                                activeFerryTarget.base.id,
+                                activeFerryEntry.mid,
+                                Math.min(10, activeFerryEntry.cnt)
+                              )
+                            }
+                            className="navy-btn rounded px-2 py-0.5 text-[9px] font-bold disabled:opacity-40"
+                          >
+                            {t('panels.hangar.ferryTenBtn')}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={
+                              !activeFerryEntry ||
+                              !activeFerryTarget ||
+                              activeFerryTarget.room <= 0 ||
+                              base.fuel < 2
+                            }
+                            onClick={() =>
+                              activeFerryEntry &&
+                              activeFerryTarget &&
+                              ferryBaseAircraft(
+                                base.id,
+                                activeFerryTarget.base.id,
+                                activeFerryEntry.mid,
+                                activeFerryEntry.cnt
+                              )
+                            }
+                            className="brass-btn rounded px-2 py-0.5 text-[9px] font-bold disabled:opacity-40"
+                          >
+                            {t('panels.hangar.ferryAllBtn')}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Per-Model Instant Production */}
+            <div className="space-y-1.5">
+              {unlockedModels.map((model) => {
+                const reqInd = getAircraftRequiredIndustryLevel(model);
+                const hasAirfield = base.airfieldLevel >= 1;
+                const hasInd = industryLv >= reqInd;
+                const batch = Math.min(AIRCRAFT_PRODUCTION_BATCH, hangarRoom);
+                const displayBatch = batch > 0 ? batch : AIRCRAFT_PRODUCTION_BATCH;
+                const unit = getAircraftUnitCost(model);
+                const batchFunds = Math.round(unit.funds * displayBatch * costMult);
+                const batchAlum = Math.round(unit.aluminum * displayBatch * costMult);
+                const curInBase = hangarStock[model.id] ?? 0;
+                const canAfford =
+                  hasAirfield &&
+                  hasInd &&
+                  hangarRoom > 0 &&
+                  fState.resources.funds >= batchFunds &&
+                  stock.aluminum >= batchAlum;
+
+                return (
+                  <div
+                    key={model.id}
+                    className={`flex items-center justify-between gap-2 rounded border p-2 ${
+                      model.isCustom
+                        ? 'border-[#1f6aa5] bg-[#f0f7ff]'
+                        : 'border-[#8c6d3f]/35 bg-[#fffaf0]'
+                    }`}
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1 font-bold text-[#102136]">
+                        <span className="rounded bg-[#102136] px-1 py-0.5 font-mono text-[8px] text-[#f3d286]">
+                          {roleLabel(model.role)}
+                        </span>
+                        <span className="truncate text-[11px]">
+                          {isEn ? model.englishName : model.name}
+                        </span>
+                        {curInBase > 0 && (
+                          <span className="rounded bg-[#3a6b4c]/15 px-1 py-0.5 font-mono text-[9px] text-[#1f5132]">
+                            ×{curInBase}
+                          </span>
+                        )}
+                        <span
+                          className={`rounded px-1 py-0.5 font-mono text-[8px] ${
+                            hasInd
+                              ? 'bg-[#e6dec8] text-[#102136]'
+                              : 'bg-[#8c1925]/15 text-[#8c1925]'
+                          }`}
+                        >
+                          {t('panels.base.reqIndustry', { level: reqInd })}
+                        </span>
+                      </div>
+                      <div className="font-mono text-[9px] text-[#453a2c]">
+                        {t('panels.hangar.modelStatsLine', {
+                          km: model.combatRadiusKm,
+                          atk: model.attackPower.toFixed(2),
+                        })}
+                      </div>
+                      <div className="font-mono text-[9px] text-[#5e4d36]">
+                        {t('panels.base.prodAircraftCost', {
+                          funds: batchFunds,
+                          aluminum: batchAlum,
+                        })}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!canAfford}
+                      onClick={() => produceBaseAircraftModel(base.id, model.id, displayBatch)}
+                      className="brass-btn shrink-0 rounded px-2 py-1 text-[10px] font-bold disabled:opacity-45"
+                    >
+                      +{displayBatch}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ==================== TAB: AMMO & FUEL ==================== */}
       {tab === 'SUPPLIES' && (

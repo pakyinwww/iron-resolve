@@ -1,4 +1,8 @@
-import { getActiveAircraftModel } from '../data/aircraft';
+import {
+  applyLossesToBaseAircraft,
+  applyRoleLossesToShip,
+  getActiveAircraftModel,
+} from '../data/aircraft';
 import { TECH_TREE } from '../data/tech';
 import i18n from '../i18n';
 import {
@@ -338,10 +342,8 @@ function createAmphibiousLandBattle(
 
   // Real landing troops come from the embarked Army Division(s) aboard surviving LST ships
   const embarkedHp = getEmbarkedDivisionHp(state, battle.attackerFleetId);
-  const armyShare = 100 - (state.factions[battle.attackerFaction]?.navyBudgetShare ?? 50);
-  const armyMult = 0.85 + (armyShare / 100) * 0.35;
   const admMult = atkAdm ? 1 + atkAdm.command / 250 : 1;
-  const attackerTroops = Math.max(50, Math.round(embarkedHp * armyMult * admMult));
+  const attackerTroops = Math.max(50, Math.round(embarkedHp * admMult));
 
   const defDivisionHp = getBaseDivisionDefenseHp(state, base.id);
   const defenderTroops = Math.max(0, defDivisionHp - battle.garrisonDamageDealt);
@@ -931,8 +933,7 @@ export function advanceBattlePhase(
       return next;
     }
 
-    const armyShare = 100 - (state.factions[next.attackerFaction]?.navyBudgetShare ?? 50);
-    const armyMult = 0.88 + (armyShare / 100) * 0.3;
+    const armyMult = 1.0;
     const weatherAirMult = next.weather === 'SQUALL' ? 0.6 : 1;
 
     let atkMult = 1.0;
@@ -1094,11 +1095,13 @@ export function applyBattleResult(state: GameState): GameState {
           : hpLostRatio > 0.35
             ? Math.max(0, curSeaplanes - Math.floor(curSeaplanes * hpLostRatio * 0.5))
             : curSeaplanes;
+      const fLoss = Math.max(0, updated.airWing.fighters - Math.round(updated.airWing.fighters * ratio));
+      const dLoss = Math.max(0, updated.airWing.diveBombers - Math.round(updated.airWing.diveBombers * ratio));
+      const tLoss = Math.max(0, updated.airWing.torpedoBombers - Math.round(updated.airWing.torpedoBombers * ratio));
+      const customModels = state.factions[updated.faction]?.customAircraftModels;
+      const withAirLoss = applyRoleLossesToShip(updated, fLoss, dLoss, tLoss, customModels);
       updated.airWing = {
-        ...updated.airWing,
-        fighters: Math.round(updated.airWing.fighters * ratio),
-        diveBombers: Math.round(updated.airWing.diveBombers * ratio),
-        torpedoBombers: Math.round(updated.airWing.torpedoBombers * ratio),
+        ...withAirLoss.airWing,
         seaplanes: seaplanesAfter,
       };
 
@@ -1169,12 +1172,32 @@ export function applyBattleResult(state: GameState): GameState {
       }
     }
 
+    const defCustomModels = state.factions[b.faction]?.customAircraftModels;
     if (lb && ((lb.landFightersLost ?? 0) > 0 || (lb.landBombersLost ?? 0) > 0)) {
-      b.landFighters = Math.max(0, b.landFighters - (lb.landFightersLost ?? 0));
-      b.landBombers = Math.max(0, b.landBombers - (lb.landBombersLost ?? 0));
+      const afterLoss = applyLossesToBaseAircraft(
+        b,
+        lb.landFightersLost ?? 0,
+        lb.landBombersLost ?? 0,
+        defCustomModels
+      );
+      b.landFighters = afterLoss.landFighters;
+      b.landBombers = afterLoss.landBombers;
+      if (afterLoss.aircraftStock) b.aircraftStock = afterLoss.aircraftStock;
     } else if (battle.baseDamageDealt > 120) {
-      b.landFighters = Math.max(0, b.landFighters - Math.round(battle.baseDamageDealt / 25));
-      b.landBombers = Math.max(0, b.landBombers - Math.round(battle.baseDamageDealt / 30));
+      const afterLoss = applyLossesToBaseAircraft(
+        b,
+        Math.round(battle.baseDamageDealt / 25),
+        Math.round(battle.baseDamageDealt / 30),
+        defCustomModels
+      );
+      b.landFighters = afterLoss.landFighters;
+      b.landBombers = afterLoss.landBombers;
+      if (afterLoss.aircraftStock) b.aircraftStock = afterLoss.aircraftStock;
+    }
+    if (battle.baseCaptured) {
+      b.landFighters = 0;
+      b.landBombers = 0;
+      b.aircraftStock = {};
     }
     if (lb && lb.fortHp <= 0 && b.fortLevel > 1) {
       b.fortLevel = Math.max(1, b.fortLevel - 1);

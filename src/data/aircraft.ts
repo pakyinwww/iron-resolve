@@ -1,4 +1,14 @@
-import { AircraftModel, AircraftRole, AirstrikeMode, Faction, Fleet, Ship } from '../types/game';
+import {
+  AircraftModel,
+  AircraftRole,
+  AircraftStock,
+  AirstrikeMode,
+  AirWing,
+  Base,
+  Faction,
+  Fleet,
+  Ship,
+} from '../types/game';
 
 /**
  * Historical WWII carrier aircraft catalog with combat radii (km & map px).
@@ -689,7 +699,39 @@ export function getFleetAirGroupInfo(
   const activeBomberModels: AircraftModel[] = [];
   let strikeBombers = 0;
 
-  if (mode === 'DIVE_BOMBER') {
+  // Check if any active ship in fleet has per-model stock
+  const embarkedStock: AircraftStock = {};
+  let hasPerModelStock = false;
+  for (const sid of fleet.shipIds) {
+    const sh = ships[sid];
+    if (!sh || sh.status !== 'ACTIVE' || sh.hp <= 0 || sh.airWing.maxCapacity <= 0) continue;
+    if (sh.airWing.stock && Object.keys(sh.airWing.stock).length > 0) {
+      hasPerModelStock = true;
+      for (const [mid, cnt] of Object.entries(sh.airWing.stock)) {
+        if (cnt > 0) embarkedStock[mid] = (embarkedStock[mid] ?? 0) + cnt;
+      }
+    }
+  }
+
+  if (hasPerModelStock) {
+    const seen = new Set<string>();
+    for (const [mid, cnt] of Object.entries(embarkedStock)) {
+      if (cnt <= 0) continue;
+      const m = findAircraftModel(mid, customModels);
+      if (!m) continue;
+      const matchMode =
+        (mode === 'DIVE_BOMBER' && m.role === 'DIVE_BOMBER') ||
+        (mode === 'TORPEDO_BOMBER' && m.role === 'TORPEDO_BOMBER') ||
+        (mode === 'ALL' && (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'));
+      if (matchMode) {
+        strikeBombers += cnt;
+        if (!seen.has(m.id)) {
+          seen.add(m.id);
+          activeBomberModels.push(m);
+        }
+      }
+    }
+  } else if (mode === 'DIVE_BOMBER') {
     if (diveBombers > 0) {
       activeBomberModels.push(diveBomberModel);
       strikeBombers = diveBombers;
@@ -742,4 +784,550 @@ export function getFleetAirGroupInfo(
     strikeBombers,
     activeBomberModels,
   };
+}
+
+/* ==================== UNIFIED HANGAR & SORTIE HELPERS ==================== */
+
+export const AIRCRAFT_PRODUCTION_BATCH = 10;
+export const AIRCRAFT_CARGO_UNIT = 15; // cargoCapacity per crated aircraft on AO transports
+
+export function normalizeAircraftStock(stock?: AircraftStock | null): AircraftStock {
+  const out: AircraftStock = {};
+  if (!stock) return out;
+  for (const [id, count] of Object.entries(stock)) {
+    const n = Math.floor(count);
+    if (n > 0) out[id] = n;
+  }
+  return out;
+}
+
+export function getAircraftStockTotal(stock?: AircraftStock | null): number {
+  if (!stock) return 0;
+  let total = 0;
+  for (const count of Object.values(stock)) {
+    if (count > 0) total += Math.floor(count);
+  }
+  return total;
+}
+
+export function findAircraftModel(
+  modelId: string,
+  customModels?: AircraftModel[]
+): AircraftModel | undefined {
+  if (customModels) {
+    const found = customModels.find((m) => m.id === modelId);
+    if (found) return found;
+  }
+  return AIRCRAFT_MODELS.find((m) => m.id === modelId);
+}
+
+export function getUnlockedAircraftModels(
+  faction: Faction,
+  completedTechIds: string[],
+  customModels?: AircraftModel[]
+): AircraftModel[] {
+  const baseModels = AIRCRAFT_MODELS.filter(
+    (m) =>
+      m.faction === faction &&
+      m.role !== 'SEAPLANE' &&
+      (!m.requiredTechId || completedTechIds.includes(m.requiredTechId))
+  );
+  const custom = (customModels ?? []).filter(
+    (m) => m.faction === faction && m.role !== 'SEAPLANE'
+  );
+  return [...custom, ...baseModels];
+}
+
+/**
+ * Per-aircraft production cost (funds + local aluminum).
+ * Older models are cheaper & faster to mass-produce; newer/jet/custom models cost more aluminum & funds.
+ */
+export function getAircraftUnitCost(model: AircraftModel): { funds: number; aluminum: number } {
+  if (model.unitCost) return model.unitCost;
+
+  const baseFunds =
+    model.role === 'FIGHTER'
+      ? 36
+      : model.role === 'DIVE_BOMBER'
+        ? 42
+        : model.role === 'TORPEDO_BOMBER'
+          ? 44
+          : 30;
+  const baseAlum =
+    model.role === 'FIGHTER'
+      ? 14
+      : model.role === 'DIVE_BOMBER'
+        ? 17
+        : model.role === 'TORPEDO_BOMBER'
+          ? 18
+          : 12;
+
+  let mult = 1.0;
+  if (model.isCustom) {
+    const powerFactor = Math.max(0, (model.attackPower - 0.98) * 1.45);
+    const rangeFactor = Math.max(0, (model.combatRadiusKm - 660) / 1400);
+    mult = 1.15 + powerFactor + rangeFactor;
+  } else if (model.requiredTechId === 'air_3') {
+    mult = 2.15;
+  } else if (model.requiredTechId === 'air_2') {
+    mult = 1.65;
+  } else if (model.requiredTechId === 'air_1') {
+    mult = 1.3;
+  }
+
+  return {
+    funds: Math.round(baseFunds * mult),
+    aluminum: Math.round(baseAlum * mult),
+  };
+}
+
+export function getAircraftRequiredIndustryLevel(model: AircraftModel): number {
+  if (model.requiredTechId === 'air_3' || model.requiredTechId === 'air_2') return 3;
+  if (model.isCustom && model.attackPower >= 1.35) return 3;
+  if (model.requiredTechId === 'air_1' || model.role !== 'FIGHTER' || model.isCustom) return 2;
+  return 1;
+}
+
+export function getBaseMaxAircraft(base: Pick<Base, 'airfieldLevel' | 'isHQ'>): number {
+  if (base.airfieldLevel <= 0) return 0;
+  return base.airfieldLevel * 40 + (base.isHQ ? 40 : 0);
+}
+
+export function getFleetTransportAircraftCapacity(
+  fleet: Fleet,
+  ships: Record<string, Ship>
+): number {
+  let cap = 0;
+  for (const sid of fleet.shipIds) {
+    const sh = ships[sid];
+    if (!sh || sh.status !== 'ACTIVE' || sh.hp <= 0) continue;
+    if (sh.shipClass === 'AO' && sh.cargoCapacity > 0) {
+      cap += Math.floor(sh.cargoCapacity / AIRCRAFT_CARGO_UNIT);
+    }
+  }
+  return cap;
+}
+
+export function syncAirWingCounts(
+  airWing: AirWing,
+  customModels?: AircraftModel[]
+): AirWing {
+  if (!airWing.stock) return airWing;
+  const stock = normalizeAircraftStock(airWing.stock);
+  let fighters = 0;
+  let diveBombers = 0;
+  let torpedoBombers = 0;
+  for (const [mid, cnt] of Object.entries(stock)) {
+    const m = findAircraftModel(mid, customModels);
+    if (!m) continue;
+    if (m.role === 'FIGHTER') fighters += cnt;
+    else if (m.role === 'DIVE_BOMBER') diveBombers += cnt;
+    else if (m.role === 'TORPEDO_BOMBER') torpedoBombers += cnt;
+  }
+  return {
+    ...airWing,
+    fighters,
+    diveBombers,
+    torpedoBombers,
+    stock,
+  };
+}
+
+export function syncBaseAircraftCounts(
+  base: Base,
+  customModels?: AircraftModel[]
+): Base {
+  if (!base.aircraftStock) return base;
+  const stock = normalizeAircraftStock(base.aircraftStock);
+  let landFighters = 0;
+  let landBombers = 0;
+  for (const [mid, cnt] of Object.entries(stock)) {
+    const m = findAircraftModel(mid, customModels);
+    if (!m) continue;
+    if (m.role === 'FIGHTER') landFighters += cnt;
+    else if (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER') landBombers += cnt;
+  }
+  return {
+    ...base,
+    landFighters,
+    landBombers,
+    aircraftStock: stock,
+  };
+}
+
+export function hydrateShipAirWingStock(
+  ship: Ship,
+  completedTechIds: string[],
+  customModels?: AircraftModel[],
+  activeCustomIds?: Partial<Record<AircraftRole, string>>
+): Ship {
+  if (ship.airWing.maxCapacity <= 0) return ship;
+  if (ship.airWing.stock) {
+    return { ...ship, airWing: syncAirWingCounts(ship.airWing, customModels) };
+  }
+  const stock: AircraftStock = {};
+  if (ship.airWing.fighters > 0) {
+    const fm = getActiveAircraftModel(ship.faction, 'FIGHTER', completedTechIds, customModels, activeCustomIds);
+    stock[fm.id] = ship.airWing.fighters;
+  }
+  if (ship.airWing.diveBombers > 0) {
+    const dm = getActiveAircraftModel(ship.faction, 'DIVE_BOMBER', completedTechIds, customModels, activeCustomIds);
+    stock[dm.id] = (stock[dm.id] ?? 0) + ship.airWing.diveBombers;
+  }
+  if (ship.airWing.torpedoBombers > 0) {
+    const tm = getActiveAircraftModel(ship.faction, 'TORPEDO_BOMBER', completedTechIds, customModels, activeCustomIds);
+    stock[tm.id] = (stock[tm.id] ?? 0) + ship.airWing.torpedoBombers;
+  }
+  return {
+    ...ship,
+    airWing: syncAirWingCounts({ ...ship.airWing, stock }, customModels),
+  };
+}
+
+export function hydrateBaseAircraftStock(
+  base: Base,
+  completedTechIds: string[],
+  customModels?: AircraftModel[],
+  activeCustomIds?: Partial<Record<AircraftRole, string>>
+): Base {
+  if (base.aircraftStock) {
+    return syncBaseAircraftCounts(base, customModels);
+  }
+  const stock: AircraftStock = {};
+  if (base.landFighters > 0) {
+    const fm = getActiveAircraftModel(base.faction, 'FIGHTER', completedTechIds, customModels, activeCustomIds);
+    stock[fm.id] = base.landFighters;
+  }
+  if (base.landBombers > 0) {
+    const dm = getActiveAircraftModel(base.faction, 'DIVE_BOMBER', completedTechIds, customModels, activeCustomIds);
+    const tm = getActiveAircraftModel(base.faction, 'TORPEDO_BOMBER', completedTechIds, customModels, activeCustomIds);
+    const diveCnt = Math.ceil(base.landBombers * 0.5);
+    const torpCnt = base.landBombers - diveCnt;
+    if (diveCnt > 0) stock[dm.id] = (stock[dm.id] ?? 0) + diveCnt;
+    if (torpCnt > 0) stock[tm.id] = (stock[tm.id] ?? 0) + torpCnt;
+  }
+  return syncBaseAircraftCounts({ ...base, aircraftStock: stock }, customModels);
+}
+
+/**
+ * Aggregates combat-ready carrier aircraft stock for a fleet (excludes AO transport cargoAircraft).
+ */
+export function getFleetCombatAircraftStock(
+  fleet: Fleet,
+  ships: Record<string, Ship>,
+  completedTechIds: string[],
+  customModels?: AircraftModel[],
+  activeCustomIds?: Partial<Record<AircraftRole, string>>
+): AircraftStock {
+  const total: AircraftStock = {};
+  for (const sid of fleet.shipIds) {
+    const raw = ships[sid];
+    if (!raw || raw.status !== 'ACTIVE' || raw.hp <= 0 || raw.airWing.maxCapacity <= 0) continue;
+    const sh = raw.airWing.stock
+      ? raw
+      : hydrateShipAirWingStock(raw, completedTechIds, customModels, activeCustomIds);
+    for (const [mid, cnt] of Object.entries(sh.airWing.stock ?? {})) {
+      if (cnt > 0) total[mid] = (total[mid] ?? 0) + cnt;
+    }
+  }
+  return total;
+}
+
+export interface SortieComposition {
+  stock: AircraftStock;
+  fighters: number;
+  diveBombers: number;
+  torpedoBombers: number;
+  strikeBombers: number;
+  radiusPx: number;
+  radiusKm: number;
+  avgBomberPower: number;
+  avgFighterPower: number;
+  models: AircraftModel[];
+}
+
+/**
+ * Composes an airstrike sortie package from a fleet's embarked combat aircraft.
+ * - If `customSortieStock` is provided, clamps it to available fleet stock.
+ * - Otherwise auto-composes all eligible models for `mode` (and filters out models whose
+ *   `combatRadiusPx < targetDistPx` when a target distance is known).
+ */
+export function composeSortiePackage(
+  fleet: Fleet,
+  ships: Record<string, Ship>,
+  completedTechIds: string[],
+  mode: AirstrikeMode = 'ALL',
+  options?: {
+    targetDistPx?: number;
+    customSortieStock?: AircraftStock | null;
+    customModels?: AircraftModel[];
+    activeCustomIds?: Partial<Record<AircraftRole, string>>;
+  }
+): SortieComposition {
+  const customModels = options?.customModels;
+  const activeCustomIds = options?.activeCustomIds;
+  const targetDistPx = options?.targetDistPx ?? 0;
+
+  const available = getFleetCombatAircraftStock(
+    fleet,
+    ships,
+    completedTechIds,
+    customModels,
+    activeCustomIds
+  );
+
+  const chosen: AircraftStock = {};
+
+  if (options?.customSortieStock) {
+    for (const [mid, req] of Object.entries(options.customSortieStock)) {
+      const avail = available[mid] ?? 0;
+      const take = Math.min(avail, Math.max(0, Math.floor(req)));
+      if (take <= 0) continue;
+      const m = findAircraftModel(mid, customModels);
+      if (!m) continue;
+      if (targetDistPx > 0 && m.combatRadiusPx < targetDistPx) continue;
+      chosen[mid] = take;
+    }
+  } else {
+    for (const [mid, avail] of Object.entries(available)) {
+      if (avail <= 0) continue;
+      const m = findAircraftModel(mid, customModels);
+      if (!m) continue;
+      if (targetDistPx > 0 && m.combatRadiusPx < targetDistPx) continue;
+      const include =
+        m.role === 'FIGHTER' ||
+        (mode === 'DIVE_BOMBER' && m.role === 'DIVE_BOMBER') ||
+        (mode === 'TORPEDO_BOMBER' && m.role === 'TORPEDO_BOMBER') ||
+        (mode === 'ALL' && (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'));
+      if (include) {
+        chosen[mid] = avail;
+      }
+    }
+  }
+
+  let fighters = 0;
+  let diveBombers = 0;
+  let torpedoBombers = 0;
+  let bomberPowerSum = 0;
+  let fighterPowerSum = 0;
+  const models: AircraftModel[] = [];
+  const bomberRadiiPx: number[] = [];
+  const bomberRadiiKm: number[] = [];
+
+  for (const [mid, cnt] of Object.entries(chosen)) {
+    const m = findAircraftModel(mid, customModels);
+    if (!m || cnt <= 0) continue;
+    models.push(m);
+    if (m.role === 'FIGHTER') {
+      fighters += cnt;
+      fighterPowerSum += cnt * m.attackPower;
+    } else if (m.role === 'DIVE_BOMBER') {
+      diveBombers += cnt;
+      bomberPowerSum += cnt * m.attackPower;
+      bomberRadiiPx.push(m.combatRadiusPx);
+      bomberRadiiKm.push(m.combatRadiusKm);
+    } else if (m.role === 'TORPEDO_BOMBER') {
+      torpedoBombers += cnt;
+      bomberPowerSum += cnt * m.attackPower;
+      bomberRadiiPx.push(m.combatRadiusPx);
+      bomberRadiiKm.push(m.combatRadiusKm);
+    }
+  }
+
+  const strikeBombers = diveBombers + torpedoBombers;
+  const radiusPx = bomberRadiiPx.length > 0 ? Math.min(...bomberRadiiPx) : 0;
+  const radiusKm = bomberRadiiKm.length > 0 ? Math.min(...bomberRadiiKm) : 0;
+
+  return {
+    stock: chosen,
+    fighters,
+    diveBombers,
+    torpedoBombers,
+    strikeBombers,
+    radiusPx,
+    radiusKm,
+    avgBomberPower: strikeBombers > 0 ? bomberPowerSum / strikeBombers : 1.0,
+    avgFighterPower: fighters > 0 ? fighterPowerSum / fighters : 1.0,
+    models,
+  };
+}
+
+/**
+ * Deducts aircraft losses from a ship's per-model stock proportionally by role, and resyncs counts.
+ */
+export function applyRoleLossesToShip(
+  ship: Ship,
+  fighterLoss: number,
+  diveLoss: number,
+  torpLoss: number,
+  customModels?: AircraftModel[]
+): Ship {
+  if (!ship.airWing.stock) {
+    return {
+      ...ship,
+      airWing: {
+        ...ship.airWing,
+        fighters: Math.max(0, ship.airWing.fighters - fighterLoss),
+        diveBombers: Math.max(0, ship.airWing.diveBombers - diveLoss),
+        torpedoBombers: Math.max(0, ship.airWing.torpedoBombers - torpLoss),
+      },
+    };
+  }
+
+  const stock = { ...ship.airWing.stock };
+  const deductRole = (role: AircraftRole, loss: number) => {
+    let rem = Math.max(0, Math.floor(loss));
+    if (rem <= 0) return;
+    // Deduct weaker/older models first (higher vulnerability)
+    const entries = Object.entries(stock)
+      .filter(([, cnt]) => cnt > 0)
+      .map(([mid, cnt]) => ({ mid, cnt, model: findAircraftModel(mid, customModels) }))
+      .filter((e) => e.model?.role === role)
+      .sort((a, b) => (a.model?.attackPower ?? 1) - (b.model?.attackPower ?? 1));
+
+    for (const e of entries) {
+      if (rem <= 0) break;
+      const take = Math.min(e.cnt, rem);
+      stock[e.mid] = e.cnt - take;
+      rem -= take;
+    }
+  };
+
+  deductRole('FIGHTER', fighterLoss);
+  deductRole('DIVE_BOMBER', diveLoss);
+  deductRole('TORPEDO_BOMBER', torpLoss);
+
+  return {
+    ...ship,
+    airWing: syncAirWingCounts({ ...ship.airWing, stock }, customModels),
+  };
+}
+
+/**
+ * Deducts aircraft losses from a base's per-model hangar stock and resyncs landFighters / landBombers.
+ */
+export function applyLossesToBaseAircraft(
+  base: Base,
+  fighterLoss: number,
+  bomberLoss: number,
+  customModels?: AircraftModel[]
+): Base {
+  if (!base.aircraftStock) {
+    return {
+      ...base,
+      landFighters: Math.max(0, base.landFighters - fighterLoss),
+      landBombers: Math.max(0, base.landBombers - bomberLoss),
+    };
+  }
+
+  const stock = { ...base.aircraftStock };
+  const deductRoles = (roles: AircraftRole[], loss: number) => {
+    let rem = Math.max(0, Math.floor(loss));
+    if (rem <= 0) return;
+    const entries = Object.entries(stock)
+      .filter(([, cnt]) => cnt > 0)
+      .map(([mid, cnt]) => ({ mid, cnt, model: findAircraftModel(mid, customModels) }))
+      .filter((e) => e.model && roles.includes(e.model.role))
+      .sort((a, b) => (a.model?.attackPower ?? 1) - (b.model?.attackPower ?? 1));
+
+    for (const e of entries) {
+      if (rem <= 0) break;
+      const take = Math.min(e.cnt, rem);
+      stock[e.mid] = e.cnt - take;
+      rem -= take;
+    }
+  };
+
+  deductRoles(['FIGHTER'], fighterLoss);
+  deductRoles(['DIVE_BOMBER', 'TORPEDO_BOMBER'], bomberLoss);
+
+  return syncBaseAircraftCounts({ ...base, aircraftStock: stock }, customModels);
+}
+
+/**
+ * Auto-refills a carrier's airWing from a docked base's hangar stock, prioritizing the
+ * strongest/newest models in a balanced 40% Fighter / 30% Dive Bomber / 30% Torpedo Bomber ratio.
+ * Older models swapped off the carrier are returned to the base hangar.
+ * Adding new aircraft dilutes `ship.exp` slightly to reflect newly assigned pilots.
+ */
+export function refillCarrierFromBaseHangar(
+  ship: Ship,
+  base: Base,
+  customModels?: AircraftModel[]
+): { ship: Ship; base: Base; addedCount: number; swappedCount: number } {
+  const cap = ship.airWing.maxCapacity;
+  if (cap <= 0) return { ship, base, addedCount: 0, swappedCount: 0 };
+
+  const prevShipStock = normalizeAircraftStock(ship.airWing.stock);
+  const prevShipTotal = getAircraftStockTotal(prevShipStock);
+  const pool: AircraftStock = normalizeAircraftStock(base.aircraftStock);
+
+  // Merge current ship aircraft + base hangar into a temporary pool so newer models in base
+  // can upgrade older models on the carrier (old ones automatically return to base hangar!)
+  for (const [mid, cnt] of Object.entries(prevShipStock)) {
+    pool[mid] = (pool[mid] ?? 0) + cnt;
+  }
+
+  const nextShipStock: AircraftStock = {};
+  const targetFighters = Math.round(cap * 0.4);
+  const targetDive = Math.round(cap * 0.3);
+  const targetTorp = Math.max(0, cap - targetFighters - targetDive);
+
+  const pickBest = (roles: AircraftRole[], desired: number): number => {
+    let left = desired;
+    const candidates = Object.entries(pool)
+      .filter(([, cnt]) => cnt > 0)
+      .map(([mid, cnt]) => ({ mid, cnt, model: findAircraftModel(mid, customModels) }))
+      .filter((e) => e.model && roles.includes(e.model.role))
+      .sort((a, b) => {
+        const pDiff = (b.model?.attackPower ?? 1) - (a.model?.attackPower ?? 1);
+        if (Math.abs(pDiff) > 0.001) return pDiff;
+        return (b.model?.combatRadiusKm ?? 0) - (a.model?.combatRadiusKm ?? 0);
+      });
+
+    for (const c of candidates) {
+      if (left <= 0) break;
+      const take = Math.min(c.cnt, left);
+      if (take <= 0) continue;
+      nextShipStock[c.mid] = (nextShipStock[c.mid] ?? 0) + take;
+      pool[c.mid] = c.cnt - take;
+      left -= take;
+    }
+    return desired - left;
+  };
+
+  let filled = 0;
+  filled += pickBest(['FIGHTER'], targetFighters);
+  filled += pickBest(['DIVE_BOMBER'], targetDive);
+  filled += pickBest(['TORPEDO_BOMBER'], targetTorp);
+
+  // Fill any remaining empty slots with whatever combat aircraft remain in hangar
+  if (filled < cap) {
+    filled += pickBest(['FIGHTER', 'DIVE_BOMBER', 'TORPEDO_BOMBER'], cap - filled);
+  }
+
+  // Compute how many truly new planes were added vs swapped
+  let unchanged = 0;
+  for (const [mid, cnt] of Object.entries(nextShipStock)) {
+    unchanged += Math.min(cnt, prevShipStock[mid] ?? 0);
+  }
+  const addedCount = Math.max(0, filled - prevShipTotal);
+  const swappedCount = Math.max(0, filled - unchanged - addedCount);
+
+  // Dilute Ship.exp slightly proportional to newly added replacement aircraft (not upgrades of existing crews)
+  let nextExp = ship.exp;
+  if (addedCount > 0 && filled > 0 && ship.exp > 10) {
+    const newRatio = addedCount / filled;
+    // New rookies bring baseline exp ~10; blend with existing veteran exp
+    nextExp = Math.max(10, Math.round(ship.exp * (1 - newRatio * 0.55) + 10 * (newRatio * 0.55)));
+  }
+
+  const updatedShip: Ship = {
+    ...ship,
+    exp: nextExp,
+    airWing: syncAirWingCounts({ ...ship.airWing, stock: nextShipStock }, customModels),
+  };
+  const updatedBase = syncBaseAircraftCounts({ ...base, aircraftStock: pool }, customModels);
+
+  return { ship: updatedShip, base: updatedBase, addedCount, swappedCount };
 }

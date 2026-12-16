@@ -2,7 +2,6 @@ import React, { useEffect } from 'react';
 import { Trophy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BattleModal } from './components/battle/BattleModal';
-import { CouncilModal } from './components/council/CouncilModal';
 import { LeftSidebar } from './components/hud/LeftSidebar';
 import { TopCommandBar } from './components/hud/TopCommandBar';
 import { PacificMapCanvas } from './components/map/PacificMapCanvas';
@@ -44,7 +43,6 @@ export const App: React.FC = () => {
       </div>
 
       {/* Overlays */}
-      <CouncilModal />
       <BattleModal />
 
       {/* Victory Modal */}

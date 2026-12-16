@@ -1,3 +1,17 @@
+import {
+  findAircraftModel,
+  getAircraftRequiredIndustryLevel,
+  getAircraftStockTotal,
+  getAircraftUnitCost,
+  getBaseMaxAircraft,
+  getFleetTransportAircraftCapacity,
+  hydrateBaseAircraftStock,
+  hydrateShipAirWingStock,
+  normalizeAircraftStock,
+  refillCarrierFromBaseHangar,
+  syncAirWingCounts,
+  syncBaseAircraftCounts,
+} from '../data/aircraft';
 import { BASE_TEMPLATES } from '../data/bases';
 import {
   controlsLine,
@@ -24,6 +38,7 @@ import { TECH_TREE } from '../data/tech';
 import {
   AircraftModel,
   AircraftRole,
+  AircraftStock,
   AirstrikeMode,
   ArmyDivision,
   BaseFacilityKey,
@@ -77,13 +92,6 @@ import {
   applyBattleResult,
   getFactionTechBonuses,
 } from '../engine/battle';
-import {
-  createCouncilSession,
-  finalizeCouncil,
-  negotiateCouncil,
-  NegotiationTactic,
-  setCouncilBudgetShare,
-} from '../engine/council';
 import { findSeaRoute } from '../engine/pathfinding';
 import { advanceOneDay, getFleetCargoCapacity, getFleetLstCapacity } from '../engine/simulation';
 import {
@@ -122,6 +130,7 @@ interface GameActions {
     airstrikeMode?: AirstrikeMode
   ) => void;
   setTacticalAirstrikeMode: (mode: AirstrikeMode) => void;
+  setTacticalCustomSortie: (stock: AircraftStock | null) => void;
   cancelTacticalTargeting: () => void;
   executeTacticalStrike: (targetKind: 'BASE' | 'FLEET', targetId: string) => boolean;
   setFleetStandingOrder: (fleetId: string, order: StandingOrder | null) => void;
@@ -150,18 +159,17 @@ interface GameActions {
     facility: BaseFacilityKey
   ) => void;
   recruitBaseAircraft: (baseId: string, type: 'fighters' | 'bombers', count: number) => void;
+  produceBaseAircraftModel: (baseId: string, modelId: string, count: number) => void;
+  ferryBaseAircraft: (fromBaseId: string, toBaseId: string, modelId: string, count: number) => boolean;
+  autoRefillCarrierFromBase: (fleetId: string, shipId?: string) => void;
+  transferShipAircraft: (shipId: string, baseId: string, modelId: string, delta: number) => void;
+  transferTransportAircraft: (fleetId: string, baseId: string, modelId: string, delta: number) => void;
   produceBaseSupplies: (baseId: string, type: 'ammo' | 'fuel') => void;
   buildRegiment: (type: RegimentType, baseId: string) => void;
   createDivision: (name: string, baseId: string, regimentIds?: string[]) => void;
   assignRegimentToDivision: (regimentId: string, divisionId: string | null) => void;
   dispatchDivision: (divisionId: string, targetBaseId: string) => void;
   setDivisionStandingOrder: (divisionId: string, order: StandingOrder | null) => void;
-
-  // Council
-  openEmergencyCouncil: () => void;
-  negotiate: (tactic: NegotiationTactic) => void;
-  setCouncilAllocation: (navyShare: number) => void;
-  confirmCouncil: (targetBaseId: string | null) => void;
 
   // Battle
   stepBattle: (stance?: TacticalStance, landTactic?: LandTactic) => void;
@@ -420,7 +428,26 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
   setTacticalAirstrikeMode: (mode) => {
     set((state) =>
       state.tacticalTargeting
-        ? { tacticalTargeting: { ...state.tacticalTargeting, airstrikeMode: mode } }
+        ? {
+            tacticalTargeting: {
+              ...state.tacticalTargeting,
+              airstrikeMode: mode,
+              customSortieStock: null,
+            },
+          }
+        : {}
+    );
+  },
+
+  setTacticalCustomSortie: (stock) => {
+    set((state) =>
+      state.tacticalTargeting
+        ? {
+            tacticalTargeting: {
+              ...state.tacticalTargeting,
+              customSortieStock: stock ? normalizeAircraftStock(stock) : null,
+            },
+          }
         : {}
     );
   },
@@ -453,7 +480,8 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
             targeting.fleetId,
             targetKind,
             targetId,
-            targeting.airstrikeMode
+            targeting.airstrikeMode,
+            targeting.customSortieStock
           );
 
     if (!outcome) return false;
@@ -724,6 +752,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         status: 'BUILDING',
         daysRemaining: reqDays,
         exp: 20,
+        emptyAirWing: bp.airCapacity > 0,
       }
     );
 
@@ -1089,6 +1118,317 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     });
   },
 
+  produceBaseAircraftModel: (baseId, modelId, count) => {
+    const state = get();
+    const rawBase = state.bases[baseId];
+    const fState = state.factions[state.playerFaction];
+    if (!rawBase || rawBase.faction !== state.playerFaction || !rawBase.stockpile) return;
+    if (rawBase.airfieldLevel < 1 || count <= 0) return;
+
+    const model = findAircraftModel(modelId, fState.customAircraftModels);
+    if (!model || model.faction !== state.playerFaction || model.role === 'SEAPLANE') return;
+    if (model.requiredTechId && !fState.completedTechIds.includes(model.requiredTechId)) return;
+
+    const reqInd = getAircraftRequiredIndustryLevel(model);
+    if ((rawBase.industryLevel ?? 1) < reqInd) return;
+
+    const base = hydrateBaseAircraftStock(
+      rawBase,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+    const maxCap = getBaseMaxAircraft(base);
+    const curTotal = getAircraftStockTotal(base.aircraftStock);
+    const actualCount = Math.min(count, Math.max(0, maxCap - curTotal));
+    if (actualCount <= 0) return;
+
+    const techBonuses = getFactionTechBonuses(fState.completedTechIds);
+    const costMult = Math.max(0.5, 1 - techBonuses.productionCost / 100);
+    const unit = getAircraftUnitCost(model);
+    const costFunds = Math.round(unit.funds * actualCount * costMult);
+    const costAl = Math.round(unit.aluminum * actualCount * costMult);
+
+    if (fState.resources.funds < costFunds || rawBase.stockpile.aluminum < costAl) return;
+
+    const nextStock = { ...(base.aircraftStock ?? {}) };
+    nextStock[model.id] = (nextStock[model.id] ?? 0) + actualCount;
+
+    const updatedBase = syncBaseAircraftCounts(
+      {
+        ...base,
+        aircraftStock: nextStock,
+        stockpile: {
+          ...rawBase.stockpile,
+          aluminum: rawBase.stockpile.aluminum - costAl,
+        },
+      },
+      fState.customAircraftModels
+    );
+
+    const nextBases = { ...state.bases, [baseId]: updatedBase };
+    const nextFactions = {
+      ...state.factions,
+      [state.playerFaction]: {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - costFunds,
+        },
+      },
+    };
+
+    set({
+      bases: nextBases,
+      factions: syncFactionResourceTotals(nextFactions, nextBases),
+    });
+  },
+
+  ferryBaseAircraft: (fromBaseId, toBaseId, modelId, count) => {
+    const state = get();
+    const rawFrom = state.bases[fromBaseId];
+    const rawTo = state.bases[toBaseId];
+    const fState = state.factions[state.playerFaction];
+    if (!rawFrom || !rawTo || fromBaseId === toBaseId || count <= 0) return false;
+    if (rawFrom.faction !== state.playerFaction || rawTo.faction !== state.playerFaction) return false;
+    if (rawTo.airfieldLevel < 1) return false;
+
+    const model = findAircraftModel(modelId, fState.customAircraftModels);
+    if (!model || model.role === 'SEAPLANE') return false;
+
+    const dist = Math.hypot(rawTo.x - rawFrom.x, rawTo.y - rawFrom.y);
+    if (dist > model.combatRadiusPx) return false;
+
+    const fromBase = hydrateBaseAircraftStock(
+      rawFrom,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+    const toBase = hydrateBaseAircraftStock(
+      rawTo,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+
+    const avail = fromBase.aircraftStock?.[modelId] ?? 0;
+    const toRoom = Math.max(0, getBaseMaxAircraft(toBase) - getAircraftStockTotal(toBase.aircraftStock));
+    const moveCount = Math.min(count, avail, toRoom);
+    if (moveCount <= 0) return false;
+
+    // Small fuel cost at origin base (2 fuel per ferried aircraft)
+    const fuelCost = Math.max(1, moveCount * 2);
+    if (fromBase.fuel < fuelCost) return false;
+
+    const nextFromStock = { ...(fromBase.aircraftStock ?? {}) };
+    nextFromStock[modelId] = avail - moveCount;
+    const nextToStock = { ...(toBase.aircraftStock ?? {}) };
+    nextToStock[modelId] = (nextToStock[modelId] ?? 0) + moveCount;
+
+    const updatedFrom = syncBaseAircraftCounts(
+      {
+        ...fromBase,
+        fuel: fromBase.fuel - fuelCost,
+        aircraftStock: nextFromStock,
+      },
+      fState.customAircraftModels
+    );
+    const updatedTo = syncBaseAircraftCounts(
+      {
+        ...toBase,
+        aircraftStock: nextToStock,
+      },
+      fState.customAircraftModels
+    );
+
+    set({
+      bases: {
+        ...state.bases,
+        [fromBaseId]: updatedFrom,
+        [toBaseId]: updatedTo,
+      },
+    });
+    return true;
+  },
+
+  autoRefillCarrierFromBase: (fleetId, shipId) => {
+    const state = get();
+    const fleet = state.fleets[fleetId];
+    const fState = state.factions[state.playerFaction];
+    if (!fleet || fleet.faction !== state.playerFaction || !fleet.baseId) return;
+    const rawBase = state.bases[fleet.baseId];
+    if (!rawBase || rawBase.faction !== state.playerFaction) return;
+
+    let curBase = hydrateBaseAircraftStock(
+      rawBase,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+    const nextShips = { ...state.ships };
+    let changed = false;
+
+    const targetIds = shipId ? [shipId] : fleet.shipIds;
+    for (const sid of targetIds) {
+      if (!fleet.shipIds.includes(sid)) continue;
+      const rawShip = nextShips[sid];
+      if (!rawShip || rawShip.status !== 'ACTIVE' || rawShip.airWing.maxCapacity <= 0) continue;
+      const hydShip = hydrateShipAirWingStock(
+        rawShip,
+        fState.completedTechIds,
+        fState.customAircraftModels,
+        fState.activeCustomAircraftIds
+      );
+      const res = refillCarrierFromBaseHangar(hydShip, curBase, fState.customAircraftModels);
+      if (res.addedCount > 0 || res.swappedCount > 0) {
+        nextShips[sid] = res.ship;
+        curBase = res.base;
+        changed = true;
+      }
+    }
+
+    if (!changed) return;
+    set({
+      ships: nextShips,
+      bases: { ...state.bases, [curBase.id]: curBase },
+    });
+  },
+
+  transferShipAircraft: (shipId, baseId, modelId, delta) => {
+    const state = get();
+    const rawShip = state.ships[shipId];
+    const rawBase = state.bases[baseId];
+    const fState = state.factions[state.playerFaction];
+    if (!rawShip || !rawBase || delta === 0) return;
+    if (rawShip.faction !== state.playerFaction || rawBase.faction !== state.playerFaction) return;
+    if (rawShip.airWing.maxCapacity <= 0) return;
+
+    // Must be docked at baseId (either directly via ship.baseId or via fleet.baseId)
+    const fleet = rawShip.fleetId ? state.fleets[rawShip.fleetId] : null;
+    const dockedBaseId = fleet ? fleet.baseId : rawShip.baseId;
+    if (dockedBaseId !== baseId) return;
+
+    const ship = hydrateShipAirWingStock(
+      rawShip,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+    const base = hydrateBaseAircraftStock(
+      rawBase,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+
+    const shipStock = { ...(ship.airWing.stock ?? {}) };
+    const baseStock = { ...(base.aircraftStock ?? {}) };
+
+    let nextExp = ship.exp;
+
+    if (delta > 0) {
+      // Base -> Ship
+      const avail = baseStock[modelId] ?? 0;
+      const shipCur = getAircraftStockTotal(shipStock);
+      const room = Math.max(0, ship.airWing.maxCapacity - shipCur);
+      const move = Math.min(delta, avail, room);
+      if (move <= 0) return;
+      baseStock[modelId] = avail - move;
+      shipStock[modelId] = (shipStock[modelId] ?? 0) + move;
+      const nextTotal = shipCur + move;
+      if (nextTotal > 0 && ship.exp > 10) {
+        const newRatio = move / nextTotal;
+        nextExp = Math.max(10, Math.round(ship.exp * (1 - newRatio * 0.55) + 10 * (newRatio * 0.55)));
+      }
+    } else {
+      // Ship -> Base
+      const want = Math.abs(delta);
+      const avail = shipStock[modelId] ?? 0;
+      const baseCur = getAircraftStockTotal(baseStock);
+      const room = Math.max(0, getBaseMaxAircraft(base) - baseCur);
+      const move = Math.min(want, avail, room);
+      if (move <= 0) return;
+      shipStock[modelId] = avail - move;
+      baseStock[modelId] = (baseStock[modelId] ?? 0) + move;
+    }
+
+    const updatedShip = {
+      ...ship,
+      exp: nextExp,
+      airWing: syncAirWingCounts({ ...ship.airWing, stock: shipStock }, fState.customAircraftModels),
+    };
+    const updatedBase = syncBaseAircraftCounts(
+      { ...base, aircraftStock: baseStock },
+      fState.customAircraftModels
+    );
+
+    set({
+      ships: { ...state.ships, [shipId]: updatedShip },
+      bases: { ...state.bases, [baseId]: updatedBase },
+    });
+  },
+
+  transferTransportAircraft: (fleetId, baseId, modelId, delta) => {
+    const state = get();
+    const fleet = state.fleets[fleetId];
+    const rawBase = state.bases[baseId];
+    const fState = state.factions[state.playerFaction];
+    if (!fleet || !rawBase || delta === 0) return;
+    if (fleet.faction !== state.playerFaction || rawBase.faction !== state.playerFaction) return;
+    if (fleet.baseId !== baseId) return;
+
+    const transportCap = getFleetTransportAircraftCapacity(fleet, state.ships);
+    if (transportCap <= 0) return;
+
+    const base = hydrateBaseAircraftStock(
+      rawBase,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+
+    const cargoStock = normalizeAircraftStock(fleet.cargoAircraft);
+    const baseStock = { ...(base.aircraftStock ?? {}) };
+
+    if (delta > 0) {
+      // Base -> AO transport fleet
+      const avail = baseStock[modelId] ?? 0;
+      const curCargo = getAircraftStockTotal(cargoStock);
+      const room = Math.max(0, transportCap - curCargo);
+      const move = Math.min(delta, avail, room);
+      if (move <= 0) return;
+      baseStock[modelId] = avail - move;
+      cargoStock[modelId] = (cargoStock[modelId] ?? 0) + move;
+    } else {
+      // AO transport fleet -> Base
+      const want = Math.abs(delta);
+      const avail = cargoStock[modelId] ?? 0;
+      const baseCur = getAircraftStockTotal(baseStock);
+      const room = Math.max(0, getBaseMaxAircraft(base) - baseCur);
+      const move = Math.min(want, avail, room);
+      if (move <= 0) return;
+      cargoStock[modelId] = avail - move;
+      baseStock[modelId] = (baseStock[modelId] ?? 0) + move;
+    }
+
+    const updatedBase = syncBaseAircraftCounts(
+      { ...base, aircraftStock: baseStock },
+      fState.customAircraftModels
+    );
+
+    set({
+      fleets: {
+        ...state.fleets,
+        [fleetId]: {
+          ...fleet,
+          cargoAircraft: normalizeAircraftStock(cargoStock),
+        },
+      },
+      bases: { ...state.bases, [baseId]: updatedBase },
+    });
+  },
+
   produceBaseSupplies: (baseId, type) => {
     const state = get();
     const base = state.bases[baseId];
@@ -1214,7 +1554,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
 
     const div: ArmyDivision = {
       id,
-      name: name.trim() || `${getBaseName(base)}師團`,
+      name: name.trim() || `${getBaseName(base)}å¸«åœ˜`,
       faction: state.playerFaction,
       regimentIds: validIds,
       mission: 'IDLE',
@@ -1345,23 +1685,6 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     });
   },
 
-  openEmergencyCouncil: () => {
-    const state = get();
-    set({ speed: 0, council: createCouncilSession(state) });
-  },
-
-  negotiate: (tactic) => {
-    set(negotiateCouncil(get(), tactic));
-  },
-
-  setCouncilAllocation: (navyShare) => {
-    set(setCouncilBudgetShare(get(), navyShare));
-  },
-
-  confirmCouncil: (targetBaseId) => {
-    set(finalizeCouncil(get(), targetBaseId));
-  },
-
   stepBattle: (stance, landTactic) => {
     const state = get();
     if (!state.activeBattle) return;
@@ -1444,7 +1767,6 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         divisions: state.divisions,
         admirals: state.admirals,
         telegrams: state.telegrams,
-        council: state.council,
         activeBattle: state.activeBattle,
         selectedBaseId: state.selectedBaseId,
         selectedFleetId: state.selectedFleetId,
@@ -1497,7 +1819,25 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         if (parsed.bases[id]) Object.assign(parsed.bases[id], { x, y });
       }
       for (const [id, b] of Object.entries(parsed.bases)) {
-        parsed.bases[id] = hydrateBaseEconomy(b, parsed.scenarioId === 'iron_ocean_1943');
+        const econ = hydrateBaseEconomy(b, parsed.scenarioId === 'iron_ocean_1943');
+        const fac = parsed.factions[econ.faction];
+        parsed.bases[id] = hydrateBaseAircraftStock(
+          econ,
+          fac?.completedTechIds ?? [],
+          fac?.customAircraftModels,
+          fac?.activeCustomAircraftIds
+        );
+      }
+      for (const [sid, sh] of Object.entries(parsed.ships)) {
+        if (sh.airWing.maxCapacity > 0) {
+          const fac = parsed.factions[sh.faction];
+          parsed.ships[sid] = hydrateShipAirWingStock(
+            sh,
+            fac?.completedTechIds ?? [],
+            fac?.customAircraftModels,
+            fac?.activeCustomAircraftIds
+          );
+        }
       }
       parsed.factions = syncFactionResourceTotals(parsed.factions, parsed.bases);
       for (const fleet of Object.values(parsed.fleets)) {

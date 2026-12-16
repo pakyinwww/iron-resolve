@@ -3,11 +3,11 @@ import { ADMIRAL_TEMPLATES } from '../../data/admirals';
 import { BASE_TEMPLATES } from '../../data/bases';
 import { createInitialGameState, formatGameDate } from '../../data/scenarios';
 import { initiateBattle } from '../../engine/battle';
-import { createCouncilSession } from '../../engine/council';
 import i18n from '../index';
 import {
   getAdmiralName,
   getBaseName,
+  getFactionName,
   getFleetName,
   getShipNameByString,
 } from '../helpers';
@@ -34,14 +34,12 @@ describe('i18n localization (zh-Hant & en)', () => {
     expect(getShipNameByString('Custom Warship')).toBe('Custom Warship');
   });
 
-  it('generates localized telegrams, council logs, and battle logs in English', async () => {
+  it('generates localized telegrams, government names, and battle logs in English', async () => {
     await i18n.changeLanguage('en');
     const state = createInitialGameState('tora_1941', 'USN');
-    expect(state.telegrams[0].title).toContain('Command Assumed');
+    expect(state.telegrams[0].title).toContain('Mobilized');
+    expect(getFactionName('USN')).toBe('United States Government');
     expect(state.factions.USN.currentOperation?.title).toBe('Capture Truk Lagoon');
-
-    const council = createCouncilSession(state);
-    expect(council.negotiationLog[0]).toContain('Joint Chiefs');
 
     const battle = initiateBattle(state, 'usn_f1', 'ijn_f1', null);
     expect(battle.locationName).toBe('Open Ocean');
