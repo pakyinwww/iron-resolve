@@ -10,6 +10,7 @@ import {
   Compass,
   Crosshair,
   Droplets,
+  Flame,
   FlaskConical,
   Navigation,
   Package,
@@ -631,7 +632,8 @@ const FleetPanel: React.FC = () => {
                 : sh.airWing.diveBombers + sh.airWing.torpedoBombers > 0)
         );
         const canAirstrike = airInfo.strikeBombers > 0 && hasCarrierAmmo && !airUsedToday;
-        const isBombardActive = isThisTargeting && tacticalTargeting.type === 'BOMBARD';
+        const isShellActive = isThisTargeting && tacticalTargeting.type === 'SHELL';
+        const isShoreBombardActive = isThisTargeting && tacticalTargeting.type === 'SHORE_BOMBARD';
         const isAirstrikeActive = isThisTargeting && tacticalTargeting.type === 'AIRSTRIKE';
 
         const handleAirModeChange = (nextMode: AirstrikeMode) => {
@@ -662,23 +664,53 @@ const FleetPanel: React.FC = () => {
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-1.5">
               <button
-                disabled={!canBombard && !isBombardActive}
+                disabled={!canBombard && !isShellActive}
                 onClick={() =>
-                  isBombardActive
+                  isShellActive
                     ? cancelTacticalTargeting()
-                    : startTacticalTargeting(fleet.id, 'BOMBARD')
+                    : startTacticalTargeting(fleet.id, 'SHELL')
                 }
-                className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                  isBombardActive
-                    ? 'border-[#b82936] bg-[#b82936] text-white shadow-inner'
+                className={`flex flex-col items-center justify-center rounded border px-1.5 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  isShellActive
+                    ? 'border-[#d97706] bg-[#d97706] text-white shadow-inner'
                     : 'border-[#8c6d3f] bg-[#102136] text-[#f5d57a] hover:bg-[#193250]'
                 }`}
               >
                 <span className="flex items-center gap-1">
-                  <Swords className="h-3.5 w-3.5" />
-                  {isBombardActive ? t('tactical.bombardActiveBtn') : t('tactical.bombardBtn')}
+                  <Swords className="h-3.5 w-3.5 shrink-0" />
+                  {isShellActive ? t('tactical.shellActiveBtn') : t('tactical.shellBtn')}
+                </span>
+                <span className="mt-0.5 font-mono text-[10px] font-normal opacity-90">
+                  {bombardUsedToday
+                    ? t('tactical.usedToday')
+                    : bombardInfo.firepower <= 0
+                      ? t('tactical.noGuns')
+                      : !bombardInfo.hasAmmo
+                        ? t('tactical.noAmmo')
+                        : t('tactical.rangeKm', { km: bombardInfo.radiusKm })}
+                </span>
+              </button>
+
+              <button
+                disabled={!canBombard && !isShoreBombardActive}
+                onClick={() =>
+                  isShoreBombardActive
+                    ? cancelTacticalTargeting()
+                    : startTacticalTargeting(fleet.id, 'SHORE_BOMBARD')
+                }
+                className={`flex flex-col items-center justify-center rounded border px-1.5 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  isShoreBombardActive
+                    ? 'border-[#b82936] bg-[#b82936] text-white shadow-inner'
+                    : 'border-[#9e3b2e] bg-[#361616] text-[#fecaca] hover:bg-[#4c1d1d]'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <Flame className="h-3.5 w-3.5 shrink-0" />
+                  {isShoreBombardActive
+                    ? t('tactical.shoreBombardActiveBtn')
+                    : t('tactical.shoreBombardBtn')}
                 </span>
                 <span className="mt-0.5 font-mono text-[10px] font-normal opacity-90">
                   {bombardUsedToday
@@ -698,14 +730,14 @@ const FleetPanel: React.FC = () => {
                     ? cancelTacticalTargeting()
                     : startTacticalTargeting(fleet.id, 'AIRSTRIKE', activeAirMode)
                 }
-                className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                className={`flex flex-col items-center justify-center rounded border px-1.5 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                   isAirstrikeActive
                     ? 'border-[#0ea5e9] bg-[#0369a1] text-white shadow-inner'
                     : 'border-[#2d6a9f] bg-[#163a5c] text-[#bae6fd] hover:bg-[#1d4b75]'
                 }`}
               >
                 <span className="flex items-center gap-1">
-                  <Plane className="h-3.5 w-3.5" />
+                  <Plane className="h-3.5 w-3.5 shrink-0" />
                   {isAirstrikeActive ? t('tactical.airstrikeActiveBtn') : t('tactical.airstrikeBtn')}
                 </span>
                 <span className="mt-0.5 font-mono text-[10px] font-normal opacity-90">
@@ -772,7 +804,11 @@ const FleetPanel: React.FC = () => {
             {isThisTargeting && (
               <div className="mt-2 flex items-center justify-between rounded bg-[#102136] px-2.5 py-1.5 text-[11px] text-[#f5d57a]">
                 <span>
-                  {isBombardActive ? t('tactical.selectBombardHint') : t('tactical.selectAirstrikeHint')}
+                  {isShellActive
+                    ? t('tactical.selectShellHint')
+                    : isShoreBombardActive
+                      ? t('tactical.selectShoreBombardHint')
+                      : t('tactical.selectAirstrikeHint')}
                 </span>
                 <button
                   onClick={cancelTacticalTargeting}

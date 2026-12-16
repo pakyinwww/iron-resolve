@@ -6,7 +6,15 @@ import { createChart } from './coastTiles';
 import { chartTerrain } from './chartTerrain';
 import { getBaseName } from '../../i18n/helpers';
 import { getDistance, getWrappedDeltaX } from '../../engine/pathfinding';
-import { Base, FACTION_META, Faction, Fleet, isHostile, StrikeVisualEffect } from '../../types/game';
+import {
+  Base,
+  FACTION_META,
+  Faction,
+  Fleet,
+  isHostile,
+  StrikeVisualEffect,
+  TacticalOrderType,
+} from '../../types/game';
 
 export interface StaticMapLabels {
   equator: string;
@@ -1062,7 +1070,7 @@ export function drawFleets(
 export function drawTacticalRangeOverlay(
   ctx: CanvasRenderingContext2D,
   fleet: Fleet,
-  type: 'BOMBARD' | 'AIRSTRIKE',
+  type: TacticalOrderType,
   radiusPx: number,
   rangeLabel: string,
   bases: Record<string, Base>,
@@ -1073,10 +1081,16 @@ export function drawTacticalRangeOverlay(
 ): void {
   if (radiusPx <= 0) return;
 
-  const isBombard = type === 'BOMBARD';
-  const ringColor = isBombard ? '#f59e0b' : '#38bdf8';
-  const accentColor = isBombard ? '#ef4444' : '#7dd3fc';
-  const fillTint = isBombard ? 'rgba(245, 158, 11, 0.07)' : 'rgba(56, 189, 248, 0.08)';
+  const isShell = type === 'SHELL';
+  const isShoreBombard = type === 'SHORE_BOMBARD';
+  const isGunnery = isShell || isShoreBombard;
+  const ringColor = isShoreBombard ? '#f97316' : isShell ? '#f59e0b' : '#38bdf8';
+  const accentColor = isShoreBombard ? '#ef4444' : isShell ? '#fbbf24' : '#7dd3fc';
+  const fillTint = isShoreBombard
+    ? 'rgba(249, 115, 22, 0.08)'
+    : isShell
+      ? 'rgba(245, 158, 11, 0.07)'
+      : 'rgba(56, 189, 248, 0.08)';
 
   // Compute circle centers (handling horizontal wraparound near map edges)
   const centers: Array<[number, number]> = [[fleet.x, fleet.y]];
@@ -1104,7 +1118,7 @@ export function drawTacticalRangeOverlay(
     ctx.fill();
 
     // Inner range ring (50% radius reference)
-    ctx.strokeStyle = isBombard ? 'rgba(245, 158, 11, 0.24)' : 'rgba(56, 189, 248, 0.24)';
+    ctx.strokeStyle = isGunnery ? 'rgba(245, 158, 11, 0.24)' : 'rgba(56, 189, 248, 0.24)';
     ctx.lineWidth = 1 * scale;
     ctx.setLineDash([4 * scale, 6 * scale]);
     ctx.beginPath();
@@ -1114,8 +1128,12 @@ export function drawTacticalRangeOverlay(
     // Rotating dashed inner perimeter
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(timeSec * (isBombard ? 0.12 : 0.18));
-    ctx.strokeStyle = isBombard ? 'rgba(239, 68, 68, 0.62)' : 'rgba(125, 211, 252, 0.62)';
+    ctx.rotate(timeSec * (isGunnery ? 0.12 : 0.18));
+    ctx.strokeStyle = isShoreBombard
+      ? 'rgba(239, 68, 68, 0.7)'
+      : isShell
+        ? 'rgba(245, 158, 11, 0.65)'
+        : 'rgba(125, 211, 252, 0.62)';
     ctx.lineWidth = 1.4 * scale;
     ctx.setLineDash([8 * scale, 6 * scale]);
     ctx.beginPath();
@@ -1178,27 +1196,32 @@ export function drawTacticalRangeOverlay(
     ctx.restore();
   };
 
-  for (const base of Object.values(bases)) {
-    if (!isHostile(fleet.faction, base.faction, scenarioId)) continue;
-    if (getDistance(fleet.x, fleet.y, base.x, base.y) <= radiusPx) {
-      drawReticle(base.x, base.y, 17 * scale);
+  if (type === 'SHORE_BOMBARD' || type === 'AIRSTRIKE') {
+    for (const base of Object.values(bases)) {
+      if (!isHostile(fleet.faction, base.faction, scenarioId)) continue;
+      if (type === 'SHORE_BOMBARD' && base.portLevel <= 0) continue;
+      if (getDistance(fleet.x, fleet.y, base.x, base.y) <= radiusPx) {
+        drawReticle(base.x, base.y, 17 * scale);
+      }
     }
   }
 
-  const dockedOffsets: Record<string, number> = {};
-  for (const other of Object.values(fleets)) {
-    if (other.shipIds.length === 0) continue;
-    let ox = other.x;
-    let oy = other.y;
-    if (other.baseId) {
-      const count = dockedOffsets[other.baseId] ?? 0;
-      dockedOffsets[other.baseId] = count + 1;
-      ox += (20 + count * 18) * scale;
-      oy -= 16 * scale;
-    }
-    if (!isHostile(fleet.faction, other.faction, scenarioId)) continue;
-    if (getDistance(fleet.x, fleet.y, other.x, other.y) <= radiusPx) {
-      drawReticle(ox, oy, 16 * scale);
+  if (type === 'SHELL' || type === 'AIRSTRIKE') {
+    const dockedOffsets: Record<string, number> = {};
+    for (const other of Object.values(fleets)) {
+      if (other.shipIds.length === 0) continue;
+      let ox = other.x;
+      let oy = other.y;
+      if (other.baseId) {
+        const count = dockedOffsets[other.baseId] ?? 0;
+        dockedOffsets[other.baseId] = count + 1;
+        ox += (20 + count * 18) * scale;
+        oy -= 16 * scale;
+      }
+      if (!isHostile(fleet.faction, other.faction, scenarioId)) continue;
+      if (getDistance(fleet.x, fleet.y, other.x, other.y) <= radiusPx) {
+        drawReticle(ox, oy, 16 * scale);
+      }
     }
   }
 
@@ -1221,7 +1244,7 @@ export function drawTacticalRangeOverlay(
     traceRoundedRect(ctx, pillX, pillY, pillW, pillH, 5 * scale);
     ctx.stroke();
 
-    ctx.fillStyle = isBombard ? '#fde68a' : '#bae6fd';
+    ctx.fillStyle = isShoreBombard ? '#fecaca' : isShell ? '#fde68a' : '#bae6fd';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(rangeLabel, fleet.x, pillY + pillH / 2 + 0.5 * scale);
@@ -1246,8 +1269,8 @@ export function drawStrikeEffect(
 
   const progress = elapsed / duration;
   const alpha = progress < 0.75 ? 1 : 1 - (progress - 0.75) / 0.25;
-  const isBombard = effect.type === 'BOMBARD';
-  const color = isBombard ? '#f97316' : '#38bdf8';
+  const isGunnery = effect.type === 'SHELL' || effect.type === 'SHORE_BOMBARD';
+  const color = effect.type === 'SHORE_BOMBARD' ? '#ef4444' : isGunnery ? '#f97316' : '#38bdf8';
 
   const dx = getWrappedDeltaX(effect.fromX, effect.toX);
   const endX = effect.fromX + dx;
@@ -1261,7 +1284,7 @@ export function drawStrikeEffect(
   // Trajectory arc
   ctx.strokeStyle = color;
   ctx.lineWidth = 2.2 * scale;
-  ctx.setLineDash(isBombard ? [6 * scale, 4 * scale] : [10 * scale, 5 * scale]);
+  ctx.setLineDash(isGunnery ? [6 * scale, 4 * scale] : [10 * scale, 5 * scale]);
   ctx.beginPath();
   ctx.moveTo(effect.fromX, effect.fromY);
   ctx.quadraticCurveTo(midX, midY, endX, endY);
@@ -1270,7 +1293,7 @@ export function drawStrikeEffect(
 
   // Expanding impact shockwave rings
   const shockR = (8 + Math.min(1, progress * 2.2) * 28) * scale;
-  ctx.strokeStyle = isBombard ? '#fbbf24' : '#7dd3fc';
+  ctx.strokeStyle = isGunnery ? '#fbbf24' : '#7dd3fc';
   ctx.lineWidth = 2.4 * scale;
   ctx.beginPath();
   ctx.arc(effect.toX, effect.toY, shockR, 0, Math.PI * 2);
@@ -1278,7 +1301,7 @@ export function drawStrikeEffect(
 
   if (progress < 0.45) {
     const flashAlpha = 1 - progress / 0.45;
-    ctx.fillStyle = isBombard
+    ctx.fillStyle = isGunnery
       ? `rgba(255, 196, 61, ${flashAlpha * 0.75})`
       : `rgba(125, 211, 252, ${flashAlpha * 0.75})`;
     ctx.beginPath();

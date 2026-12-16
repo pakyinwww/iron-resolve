@@ -19,10 +19,13 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     const ssRange = getFleetBombardRange(ssFleet, state.ships, []);
     const bbRangeWithRadar = getFleetBombardRange(bbFleet, state.ships, ['radar_1', 'radar_2']);
 
-    expect(bbRange.radiusPx).toBe(88);
-    expect(ssRange.radiusPx).toBe(54);
+    expect(bbRange.radiusPx).toBe(36);
+    expect(bbRange.radiusKm).toBe(40);
+    expect(ssRange.radiusPx).toBe(22);
+    expect(ssRange.radiusKm).toBe(20);
     expect(bbRange.radiusPx).toBeGreaterThan(ssRange.radiusPx);
-    expect(bbRangeWithRadar.radiusPx).toBe(bbRange.radiusPx + 12);
+    expect(bbRangeWithRadar.radiusPx).toBe(bbRange.radiusPx + 6);
+    expect(bbRangeWithRadar.radiusKm).toBe(bbRange.radiusKm + 5);
   });
 
   it('computes airstrike combat radius from aircraft models, strike mode, and aviation tech', () => {
@@ -55,13 +58,16 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     const fleet = state.fleets['ijn_f2'];
     const targetBase = state.bases['pearl_harbor'];
 
-    // Out of range initially
+    // Out of range initially (and also out of range at 55px offshore)
+    expect(executeDirectBombardment(state, fleet.id, 'BASE', targetBase.id)).toBeNull();
+    fleet.baseId = null;
+    fleet.x = targetBase.x - 55;
+    fleet.y = targetBase.y;
     expect(executeDirectBombardment(state, fleet.id, 'BASE', targetBase.id)).toBeNull();
 
-    // Move fleet within bombardment circle of Pearl Harbor
-    fleet.baseId = null;
-    fleet.x = targetBase.x - 40;
-    fleet.y = targetBase.y + 10;
+    // Move fleet within coastal bombardment circle of Pearl Harbor (~25px offshore)
+    fleet.x = targetBase.x - 24;
+    fleet.y = targetBase.y + 8;
 
     expect(checkBombardReadiness(state, fleet.id)).toEqual({ ok: true });
     const ammoBefore = state.ships[fleet.shipIds[0]].ammo;
@@ -69,7 +75,7 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
 
     const outcome = executeDirectBombardment(state, fleet.id, 'BASE', targetBase.id);
     expect(outcome).not.toBeNull();
-    expect(outcome!.effect.type).toBe('BOMBARD');
+    expect(outcome!.effect.type).toBe('SHORE_BOMBARD');
     expect(outcome!.nextState.bases[targetBase.id].fuel).toBeLessThan(fuelBefore);
     expect(outcome!.nextState.ships[fleet.shipIds[0]].ammo).toBeLessThan(ammoBefore);
     expect(outcome!.nextState.fleets[fleet.id].lastBombardDay).toBe(state.dayCount);
@@ -80,6 +86,25 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
       reason: 'ALREADY_USED_TODAY',
     });
     expect(executeDirectBombardment(outcome!.nextState, fleet.id, 'BASE', targetBase.id)).toBeNull();
+  });
+
+  it('prevents shore bombardment on inland cities (portLevel === 0) and distinguishes fleet shelling', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
+    const fleet = state.fleets['ijn_f2'];
+    const inlandBase = state.bases['chicago']; // USN inland city, portLevel 0
+    const enemyFleet = state.fleets['usn_f1'];
+
+    fleet.baseId = null;
+    fleet.x = inlandBase.x - 10;
+    fleet.y = inlandBase.y;
+    expect(executeDirectBombardment(state, fleet.id, 'BASE', inlandBase.id)).toBeNull();
+
+    // Shelling an enemy fleet within gunnery range produces SHELL effect
+    fleet.x = enemyFleet.x - 20;
+    fleet.y = enemyFleet.y;
+    const shellOutcome = executeDirectBombardment(state, fleet.id, 'FLEET', enemyFleet.id);
+    expect(shellOutcome).not.toBeNull();
+    expect(shellOutcome!.effect.type).toBe('SHELL');
   });
 
   it('respects aircraft model combat radius when executing direct airstrike on enemy fleet', () => {

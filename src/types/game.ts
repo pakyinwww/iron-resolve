@@ -348,15 +348,17 @@ export interface AircraftModel {
   requiredTechId?: string;
 }
 
+export type TacticalOrderType = 'SHELL' | 'SHORE_BOMBARD' | 'AIRSTRIKE';
+
 export interface TacticalTargetingState {
-  type: 'BOMBARD' | 'AIRSTRIKE';
+  type: TacticalOrderType;
   fleetId: string;
   airstrikeMode: AirstrikeMode;
 }
 
 export interface StrikeVisualEffect {
   id: number;
-  type: 'BOMBARD' | 'AIRSTRIKE';
+  type: TacticalOrderType;
   fromX: number;
   fromY: number;
   toX: number;

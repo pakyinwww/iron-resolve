@@ -37,6 +37,7 @@ export function getFleetBombardRange(
     .filter((s) => s && s.status === 'ACTIVE' && s.hp > 0);
 
   let baseRadiusPx = 0;
+  let baseRadiusKm = 0;
   let firepower = 0;
   let hasAmmo = false;
 
@@ -46,21 +47,31 @@ export function getFleetBombardRange(
       if (sh.ammo >= 10) hasAmmo = true;
     }
     if (sh.shipClass === 'BB') {
-      baseRadiusPx = Math.max(baseRadiusPx, 88);
+      if (36 > baseRadiusPx) {
+        baseRadiusPx = 36;
+        baseRadiusKm = 40;
+      }
     } else if (sh.shipClass === 'CA' || sh.shipClass === 'CL') {
-      baseRadiusPx = Math.max(baseRadiusPx, 70);
+      if (28 > baseRadiusPx) {
+        baseRadiusPx = 28;
+        baseRadiusKm = 30;
+      }
     } else if (sh.firepower > 0) {
-      baseRadiusPx = Math.max(baseRadiusPx, 54);
+      if (22 > baseRadiusPx) {
+        baseRadiusPx = 22;
+        baseRadiusKm = 20;
+      }
     }
   }
 
   if (baseRadiusPx > 0 && completedTechIds.includes('radar_2')) {
-    baseRadiusPx += 12;
+    const radarBonusPx = baseRadiusPx >= 28 ? 6 : 4;
+    const radarBonusKm = baseRadiusKm >= 40 ? 5 : baseRadiusKm >= 30 ? 4 : 3;
+    baseRadiusPx += radarBonusPx;
+    baseRadiusKm += radarBonusKm;
   }
 
-  // Approximate tactical bombardment envelope display (km)
-  const radiusKm = Math.round(baseRadiusPx * 0.45);
-  return { radiusPx: baseRadiusPx, radiusKm, firepower, hasAmmo };
+  return { radiusPx: baseRadiusPx, radiusKm: baseRadiusKm, firepower, hasAmmo };
 }
 
 export function isTargetInRange(
@@ -196,7 +207,8 @@ export function executeDirectBombardment(
   const targetFleet = targetKind === 'FLEET' ? state.fleets[targetId] : null;
 
   if (targetKind === 'BASE') {
-    if (!targetBase || !isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
+    if (!targetBase || targetBase.portLevel <= 0) return null;
+    if (!isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
     if (!isTargetInRange(fleet.x, fleet.y, targetBase.x, targetBase.y, rangeInfo.radiusPx)) return null;
   } else {
     if (!targetFleet || targetFleet.shipIds.length === 0) return null;
@@ -299,7 +311,7 @@ export function executeDirectBombardment(
       counterDmg,
       fortNote: fortDegraded ? i18n.t('tactical.telegrams.fortDegraded') : '',
     });
-    label = i18n.t('tactical.effects.bombardLabel', { dmg: bombardDmg });
+    label = i18n.t('tactical.effects.shoreBombardLabel', { dmg: bombardDmg });
   } else if (targetKind === 'FLEET' && targetFleet) {
     toX = targetFleet.x;
     toY = targetFleet.y;
@@ -385,7 +397,7 @@ export function executeDirectBombardment(
     },
     effect: {
       id: Date.now(),
-      type: 'BOMBARD',
+      type: targetKind === 'BASE' ? 'SHORE_BOMBARD' : 'SHELL',
       fromX: fleet.x,
       fromY: fleet.y,
       toX,

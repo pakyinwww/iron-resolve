@@ -35,6 +35,7 @@ import {
   RegimentType,
   StandingOrder,
   StrikeVisualEffect,
+  TacticalOrderType,
   TacticalStance,
   TacticalTargetingState,
 } from '../types/game';
@@ -96,7 +97,7 @@ interface GameActions {
   dispatchFleetToSea: (fleetId: string, x: number, y: number) => void;
   startTacticalTargeting: (
     fleetId: string,
-    type: 'BOMBARD' | 'AIRSTRIKE',
+    type: TacticalOrderType,
     airstrikeMode?: AirstrikeMode
   ) => void;
   setTacticalAirstrikeMode: (mode: AirstrikeMode) => void;
@@ -390,8 +391,11 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const targeting = state.tacticalTargeting;
     if (!targeting) return false;
 
+    if (targeting.type === 'SHELL' && targetKind !== 'FLEET') return false;
+    if (targeting.type === 'SHORE_BOMBARD' && targetKind !== 'BASE') return false;
+
     const outcome =
-      targeting.type === 'BOMBARD'
+      targeting.type === 'SHELL' || targeting.type === 'SHORE_BOMBARD'
         ? executeDirectBombardment(state, targeting.fleetId, targetKind, targetId)
         : executeDirectAirstrike(
             state,
