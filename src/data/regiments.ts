@@ -89,9 +89,31 @@ export const REGIMENT_SPECS: Record<RegimentType, RegimentSpec> = {
     dailyFuel: 14,
     dailyAmmo: 2,
   },
+  PARATROOPER: {
+    type: 'PARATROOPER',
+    requiredFactoryLevel: 2,
+    buildCost: { funds: 480, steel: 150, oil: 40, aluminum: 35 },
+    buildDays: 11,
+    maxHp: 90,
+    maxOrg: 105,
+    softAttack: 28,
+    hardAttack: 10,
+    armor: 6,
+    siege: 14,
+    speed: 1.15,
+    cargoCapacity: 35,
+    dailyFuel: 2,
+    dailyAmmo: 14,
+  },
 };
 
-export const ALL_REGIMENT_TYPES: RegimentType[] = ['INFANTRY', 'ARMOR', 'ARTILLERY', 'TRUCK'];
+export const ALL_REGIMENT_TYPES: RegimentType[] = [
+  'INFANTRY',
+  'PARATROOPER',
+  'ARMOR',
+  'ARTILLERY',
+  'TRUCK',
+];
 
 let regSeq = 1;
 
@@ -111,6 +133,7 @@ export function createRegiment(
   const id = opts?.id ?? `reg_${faction.toLowerCase()}_${type.toLowerCase()}_${regSeq++}`;
   const defaultNames: Record<RegimentType, string> = {
     INFANTRY: '步兵團',
+    PARATROOPER: '傘兵團',
     ARMOR: '坦克團',
     ARTILLERY: '炮兵團',
     TRUCK: '卡車運輸團',

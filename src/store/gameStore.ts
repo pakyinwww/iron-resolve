@@ -36,12 +36,14 @@ import { createShipFromBlueprint, getBlueprint } from '../data/ships';
 import { createRegiment, createRegimentFromTankBlueprint, REGIMENT_SPECS } from '../data/regiments';
 import { TECH_TREE } from '../data/tech';
 import {
+  AirBridge,
   AircraftModel,
   AircraftRole,
   AircraftStock,
   AirstrikeMode,
   ArmyDivision,
   BaseFacilityKey,
+  CargoResourceKey,
   Faction,
   isHostile,
   isNeutral,
@@ -92,13 +94,21 @@ import {
   applyBattleResult,
   getFactionTechBonuses,
 } from '../engine/battle';
-import { findSeaRoute } from '../engine/pathfinding';
+import { findSeaRoute, getDistance } from '../engine/pathfinding';
 import { advanceOneDay, getFleetCargoCapacity, getFleetLstCapacity } from '../engine/simulation';
+import { disbandFleetToReserve, transferShipToFleetState } from '../engine/fleetReserve';
 import {
+  executeBaseAirstrike,
   executeDirectAirstrike,
   executeDirectBombardment,
   initiateDirectShoreBombardmentBattle,
 } from '../engine/tacticalStrike';
+import {
+  AirborneOperationResult,
+  AirliftResult,
+  executeAirborneOperation,
+  executeManualAirlift,
+} from '../engine/airTransport';
 
 const SAVE_KEY = 'iron_ocean_save_v1';
 
@@ -129,6 +139,9 @@ interface GameActions {
     type: TacticalOrderType,
     airstrikeMode?: AirstrikeMode
   ) => void;
+  startBaseAirstrikeTargeting: (baseId: string, airstrikeMode?: AirstrikeMode) => void;
+  startBaseFerryTargeting: (baseId: string, modelId: string, count?: number) => void;
+  setBaseFerryParams: (modelId: string, count?: number) => void;
   setTacticalAirstrikeMode: (mode: AirstrikeMode) => void;
   setTacticalCustomSortie: (stock: AircraftStock | null) => void;
   cancelTacticalTargeting: () => void;
@@ -138,6 +151,7 @@ interface GameActions {
   disembarkDivision: (fleetId: string, divisionId: string) => void;
   assignAdmiral: (fleetId: string, admiralId: string | null) => void;
   createFleet: (name: string, baseId: string) => void;
+  disbandFleet: (fleetId: string) => void;
   transferShipToFleet: (shipId: string, targetFleetId: string | null) => void;
   repairShip: (shipId: string) => void;
 
@@ -170,6 +184,23 @@ interface GameActions {
   assignRegimentToDivision: (regimentId: string, divisionId: string | null) => void;
   dispatchDivision: (divisionId: string, targetBaseId: string) => void;
   setDivisionStandingOrder: (divisionId: string, order: StandingOrder | null) => void;
+
+  // Air Transport & Airborne Operations
+  executeBaseAirlift: (
+    fromBaseId: string,
+    toBaseId: string,
+    cargoFilter: CargoResourceKey[],
+    maxTransports?: number,
+    escortFighters?: number
+  ) => AirliftResult;
+  upsertAirBridge: (bridge: Omit<AirBridge, 'id'> & { id?: string }) => void;
+  removeAirBridge: (bridgeId: string) => void;
+  toggleAirBridge: (bridgeId: string) => void;
+  launchAirborneOperation: (
+    divisionId: string,
+    targetBaseId: string,
+    escortFighters?: number
+  ) => AirborneOperationResult;
 
   // Battle
   stepBattle: (stance?: TacticalStance, landTactic?: LandTactic) => void;
@@ -269,11 +300,14 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
   },
 
   selectBase: (baseId) =>
-    set({
+    set((state) => ({
       selectedBaseId: baseId,
       activePanel: baseId ? 'BASE' : 'NONE',
-      tacticalTargeting: null,
-    }),
+      tacticalTargeting:
+        state.tacticalTargeting && state.tacticalTargeting.baseId === baseId
+          ? state.tacticalTargeting
+          : null,
+    })),
 
   selectFleet: (fleetId) =>
     set((state) => ({
@@ -425,6 +459,46 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     });
   },
 
+  startBaseAirstrikeTargeting: (baseId, airstrikeMode = 'ALL') => {
+    const state = get();
+    const base = state.bases[baseId];
+    if (!base || base.faction !== state.playerFaction || base.airfieldLevel < 1) return;
+    set({
+      selectedBaseId: baseId,
+      tacticalTargeting: { type: 'BASE_AIRSTRIKE', baseId, airstrikeMode },
+    });
+  },
+
+  startBaseFerryTargeting: (baseId, modelId, count) => {
+    const state = get();
+    const base = state.bases[baseId];
+    if (!base || base.faction !== state.playerFaction || base.airfieldLevel < 1) return;
+    set({
+      selectedBaseId: baseId,
+      tacticalTargeting: {
+        type: 'BASE_FERRY',
+        baseId,
+        airstrikeMode: 'ALL',
+        ferryModelId: modelId,
+        ferryCount: count,
+      },
+    });
+  },
+
+  setBaseFerryParams: (modelId, count) => {
+    set((state) =>
+      state.tacticalTargeting && state.tacticalTargeting.type === 'BASE_FERRY'
+        ? {
+            tacticalTargeting: {
+              ...state.tacticalTargeting,
+              ferryModelId: modelId,
+              ferryCount: count,
+            },
+          }
+        : {}
+    );
+  },
+
   setTacticalAirstrikeMode: (mode) => {
     set((state) =>
       state.tacticalTargeting
@@ -459,6 +533,46 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const targeting = state.tacticalTargeting;
     if (!targeting) return false;
 
+    if (targeting.type === 'BASE_FERRY') {
+      if (targetKind !== 'BASE' || !targeting.baseId || !targeting.ferryModelId) return false;
+      const fromBase = state.bases[targeting.baseId];
+      if (!fromBase) return false;
+      const avail = fromBase.aircraftStock?.[targeting.ferryModelId] ?? 0;
+      const reqCount =
+        targeting.ferryCount && targeting.ferryCount > 0 ? targeting.ferryCount : avail;
+      if (reqCount <= 0) return false;
+      const ok = get().ferryBaseAircraft(
+        targeting.baseId,
+        targetId,
+        targeting.ferryModelId,
+        reqCount
+      );
+      if (ok) {
+        set({ tacticalTargeting: null });
+      }
+      return ok;
+    }
+
+    if (targeting.type === 'BASE_AIRSTRIKE') {
+      if (!targeting.baseId) return false;
+      const outcome = executeBaseAirstrike(
+        state,
+        targeting.baseId,
+        targetKind,
+        targetId,
+        targeting.airstrikeMode,
+        targeting.customSortieStock
+      );
+      if (!outcome) return false;
+      set({
+        ...outcome.nextState,
+        tacticalTargeting: null,
+        lastStrikeEffect: outcome.effect,
+      });
+      return true;
+    }
+
+    if (!targeting.fleetId) return false;
     if (targeting.type === 'SHELL' && targetKind !== 'FLEET') return false;
     if (targeting.type === 'SHORE_BOMBARD' && targetKind !== 'BASE') return false;
 
@@ -654,35 +768,21 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     });
   },
 
+  disbandFleet: (fleetId) => {
+    const state = get();
+    const patch = disbandFleetToReserve(state, fleetId);
+    if (!patch) return;
+    set({
+      ...patch,
+      ...(state.tacticalTargeting?.fleetId === fleetId ? { tacticalTargeting: null } : {}),
+    });
+  },
+
   transferShipToFleet: (shipId, targetFleetId) => {
     const state = get();
-    const ship = state.ships[shipId];
-    if (!ship || ship.status !== 'ACTIVE') return;
-
-    const fleets = { ...state.fleets };
-    if (ship.fleetId && fleets[ship.fleetId]) {
-      fleets[ship.fleetId] = {
-        ...fleets[ship.fleetId],
-        shipIds: fleets[ship.fleetId].shipIds.filter((id) => id !== shipId),
-      };
-    }
-
-    let nextBaseId = ship.baseId;
-    if (targetFleetId && fleets[targetFleetId]) {
-      fleets[targetFleetId] = {
-        ...fleets[targetFleetId],
-        shipIds: [...fleets[targetFleetId].shipIds, shipId],
-      };
-      nextBaseId = fleets[targetFleetId].baseId ?? ship.baseId;
-    }
-
-    set({
-      fleets,
-      ships: {
-        ...state.ships,
-        [shipId]: { ...ship, fleetId: targetFleetId, baseId: nextBaseId },
-      },
-    });
+    const patch = transferShipToFleetState(state, shipId, targetFleetId);
+    if (!patch) return;
+    set(patch);
   },
 
   repairShip: (shipId) => {
@@ -1196,7 +1296,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const model = findAircraftModel(modelId, fState.customAircraftModels);
     if (!model || model.role === 'SEAPLANE') return false;
 
-    const dist = Math.hypot(rawTo.x - rawFrom.x, rawTo.y - rawFrom.y);
+    const dist = getDistance(rawFrom.x, rawFrom.y, rawTo.x, rawTo.y);
     if (dist > model.combatRadiusPx) return false;
 
     const fromBase = hydrateBaseAircraftStock(
@@ -1247,6 +1347,16 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         ...state.bases,
         [fromBaseId]: updatedFrom,
         [toBaseId]: updatedTo,
+      },
+      lastStrikeEffect: {
+        id: Date.now(),
+        type: 'BASE_FERRY',
+        fromX: rawFrom.x,
+        fromY: rawFrom.y,
+        toX: rawTo.x,
+        toY: rawTo.y,
+        label: i18n.t('tactical.effects.ferryLabel', { count: moveCount }),
+        timestamp: Date.now(),
       },
     });
     return true;
@@ -1793,6 +1903,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       };
       parsed.regiments ??= {};
       parsed.divisions ??= {};
+      parsed.airBridges ??= [];
       parsed.selectedDivisionId ??= null;
       if ((parsed.activePanel as string) === 'SHIPYARD' || (parsed.activePanel as string) === 'LOGISTICS') {
         parsed.activePanel = 'BASE';
@@ -1867,5 +1978,64 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     } catch {
       return false;
     }
+  },
+
+  executeBaseAirlift: (fromBaseId, toBaseId, cargoFilter, maxTransports = 0, escortFighters = 0) => {
+    const state = get();
+    const res = executeManualAirlift(
+      state,
+      fromBaseId,
+      toBaseId,
+      cargoFilter,
+      maxTransports,
+      escortFighters
+    );
+    if (res.ok) {
+      set({
+        ...res.nextState,
+        lastStrikeEffect: res.effect ?? state.lastStrikeEffect,
+      });
+    }
+    return res;
+  },
+
+  upsertAirBridge: (bridgeInput) => {
+    const state = get();
+    const list = [...(state.airBridges ?? [])];
+    const id = bridgeInput.id ?? `ab_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const nextBridge: AirBridge = { ...bridgeInput, id };
+    const idx = list.findIndex((b) => b.id === id);
+    if (idx >= 0) {
+      list[idx] = nextBridge;
+    } else {
+      list.push(nextBridge);
+    }
+    set({ airBridges: list });
+  },
+
+  removeAirBridge: (bridgeId) => {
+    const state = get();
+    set({ airBridges: (state.airBridges ?? []).filter((b) => b.id !== bridgeId) });
+  },
+
+  toggleAirBridge: (bridgeId) => {
+    const state = get();
+    set({
+      airBridges: (state.airBridges ?? []).map((b) =>
+        b.id === bridgeId ? { ...b, enabled: !b.enabled } : b
+      ),
+    });
+  },
+
+  launchAirborneOperation: (divisionId, targetBaseId, escortFighters = 0) => {
+    const state = get();
+    const res = executeAirborneOperation(state, divisionId, targetBaseId, escortFighters);
+    if (res.ok) {
+      set({
+        ...res.nextState,
+        lastStrikeEffect: res.effect ?? state.lastStrikeEffect,
+      });
+    }
+    return res;
   },
 }));

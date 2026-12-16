@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Compass, Crosshair, Flame, Globe, Minus, Plane, Plus, RotateCcw, Swords, TrainFront, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { getFleetAirGroupInfo } from '../../data/aircraft';
+import {
+  findAircraftModel,
+  getAircraftStockTotal,
+  getBaseAirGroupInfo,
+  getBaseMaxAircraft,
+  getFleetAirGroupInfo,
+} from '../../data/aircraft';
 import { isPointOnLand } from './coastTiles';
 import { drawArmyDivisions, drawLandRoutes } from './landRoutes';
 import { WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
@@ -11,6 +17,7 @@ import { useGameStore } from '../../store/gameStore';
 import { AirstrikeMode, Base, Fleet, isHostile, isNeutral } from '../../types/game';
 import {
   buildStaticMapCanvas,
+  drawAirBridges,
   drawBases,
   drawFleetRoutes,
   drawFleets,
@@ -68,6 +75,7 @@ export const PacificMapCanvas: React.FC = () => {
   const [borders, setBorders] = useState<Path2D | null>(null);
   const landShipments = useGameStore(s => s.landShipments);
   const landLineStates = useGameStore(s => s.landLineStates);
+  const airBridges = useGameStore(s => s.airBridges);
   const divisions = useGameStore(s => s.divisions);
   const regiments = useGameStore(s => s.regiments);
   const dayCount = useGameStore(s => s.dayCount);
@@ -99,7 +107,7 @@ export const PacificMapCanvas: React.FC = () => {
 
   // Store latest render inputs in a ref so the 60fps animation loop stays stable
   const renderStateRef = useRef({
-    showLand, showBorders, borders, landShipments, landLineStates, divisions, regiments, dayCount,
+    showLand, showBorders, borders, landShipments, landLineStates, airBridges, divisions, regiments, dayCount,
     bases,
     fleets,
     ships,
@@ -117,10 +125,12 @@ export const PacificMapCanvas: React.FC = () => {
     tacticalShoreBombardRangeLabel: (km: number) => t('tactical.mapShoreBombardLabel', { km }),
     tacticalAirRangeLabel: (models: string, km: number) =>
       t('tactical.mapAirstrikeLabel', { models, km }),
+    tacticalFerryRangeLabel: (model: string, km: number) =>
+      t('tactical.mapFerryLabel', { model, km }),
   });
 
   renderStateRef.current = {
-    showLand, showBorders, borders, landShipments, landLineStates, divisions, regiments, dayCount,
+    showLand, showBorders, borders, landShipments, landLineStates, airBridges, divisions, regiments, dayCount,
     bases,
     fleets,
     ships,
@@ -138,6 +148,8 @@ export const PacificMapCanvas: React.FC = () => {
     tacticalShoreBombardRangeLabel: (km: number) => t('tactical.mapShoreBombardLabel', { km }),
     tacticalAirRangeLabel: (models: string, km: number) =>
       t('tactical.mapAirstrikeLabel', { models, km }),
+    tacticalFerryRangeLabel: (model: string, km: number) =>
+      t('tactical.mapFerryLabel', { model, km }),
   };
 
   // Cancel tactical targeting with Escape key
@@ -254,6 +266,9 @@ export const PacificMapCanvas: React.FC = () => {
           timeSec
         );
 
+        // 3b. Automated Air Bridge Supply Arcs
+        drawAirBridges(ctx, st.airBridges, st.bases, st.playerFaction, timeSec, scale);
+
         // 4. Strategic Naval Bases & Label Plates
         const playerOpTarget = st.factions[st.playerFaction].currentOperation?.targetBaseId;
         drawBases(
@@ -281,54 +296,119 @@ export const PacificMapCanvas: React.FC = () => {
           scale
         );
 
-        // 6. Tactical Bombardment / Airstrike Range Circle (darkened outside, bright inside)
+        // 6. Tactical Bombardment / Airstrike / Base Ferry Range Circle (darkened outside, bright inside)
         if (st.tacticalTargeting) {
-          const tFleet = st.fleets[st.tacticalTargeting.fleetId];
-          if (tFleet && tFleet.shipIds.length > 0) {
-            const techIds = st.factions[tFleet.faction]?.completedTechIds ?? [];
-            if (st.tacticalTargeting.type === 'SHELL' || st.tacticalTargeting.type === 'SHORE_BOMBARD') {
-              const bInfo = getFleetBombardRange(tFleet, st.ships, techIds);
-              const rangeLabel =
-                st.tacticalTargeting.type === 'SHELL'
-                  ? st.tacticalShellRangeLabel(bInfo.radiusKm)
-                  : st.tacticalShoreBombardRangeLabel(bInfo.radiusKm);
-              drawTacticalRangeOverlay(
-                ctx,
-                tFleet,
-                st.tacticalTargeting.type,
-                bInfo.radiusPx,
-                rangeLabel,
-                st.bases,
-                st.fleets,
-                st.scenarioId,
-                timeSec,
-                scale
-              );
-            } else {
-              const facSt = st.factions[tFleet.faction];
-              const aInfo = getFleetAirGroupInfo(
-                tFleet,
-                st.ships,
-                techIds,
-                st.tacticalTargeting.airstrikeMode,
-                facSt?.customAircraftModels,
-                facSt?.activeCustomAircraftIds
-              );
-              const modelNames = aInfo.activeBomberModels
-                .map((m) => (st.language === 'en' ? m.englishName : m.name))
-                .join(' / ');
-              drawTacticalRangeOverlay(
-                ctx,
-                tFleet,
-                'AIRSTRIKE',
-                aInfo.radiusPx,
-                st.tacticalAirRangeLabel(modelNames, aInfo.radiusKm),
-                st.bases,
-                st.fleets,
-                st.scenarioId,
-                timeSec,
-                scale
-              );
+          if (
+            st.tacticalTargeting.type === 'BASE_AIRSTRIKE' ||
+            st.tacticalTargeting.type === 'BASE_FERRY'
+          ) {
+            const tBase = st.tacticalTargeting.baseId
+              ? st.bases[st.tacticalTargeting.baseId]
+              : null;
+            if (tBase) {
+              const facSt = st.factions[tBase.faction];
+              const techIds = facSt?.completedTechIds ?? [];
+              if (st.tacticalTargeting.type === 'BASE_FERRY') {
+                const ferryModel = st.tacticalTargeting.ferryModelId
+                  ? findAircraftModel(
+                      st.tacticalTargeting.ferryModelId,
+                      facSt?.customAircraftModels
+                    )
+                  : undefined;
+                if (ferryModel) {
+                  const modelName =
+                    st.language === 'en' ? ferryModel.englishName : ferryModel.name;
+                  drawTacticalRangeOverlay(
+                    ctx,
+                    tBase,
+                    'BASE_FERRY',
+                    ferryModel.combatRadiusPx,
+                    st.tacticalFerryRangeLabel(modelName, ferryModel.combatRadiusKm),
+                    st.bases,
+                    st.fleets,
+                    st.scenarioId,
+                    timeSec,
+                    scale
+                  );
+                }
+              } else {
+                const aInfo = getBaseAirGroupInfo(
+                  tBase,
+                  techIds,
+                  st.tacticalTargeting.airstrikeMode,
+                  facSt?.customAircraftModels,
+                  facSt?.activeCustomAircraftIds
+                );
+                const modelNames = aInfo.activeBomberModels
+                  .map((m) => (st.language === 'en' ? m.englishName : m.name))
+                  .join(' / ');
+                drawTacticalRangeOverlay(
+                  ctx,
+                  tBase,
+                  'BASE_AIRSTRIKE',
+                  aInfo.radiusPx,
+                  st.tacticalAirRangeLabel(modelNames, aInfo.radiusKm),
+                  st.bases,
+                  st.fleets,
+                  st.scenarioId,
+                  timeSec,
+                  scale
+                );
+              }
+            }
+          } else {
+            const tFleet = st.tacticalTargeting.fleetId
+              ? st.fleets[st.tacticalTargeting.fleetId]
+              : null;
+            if (tFleet && tFleet.shipIds.length > 0) {
+              const techIds = st.factions[tFleet.faction]?.completedTechIds ?? [];
+              if (
+                st.tacticalTargeting.type === 'SHELL' ||
+                st.tacticalTargeting.type === 'SHORE_BOMBARD'
+              ) {
+                const bInfo = getFleetBombardRange(tFleet, st.ships, techIds);
+                const rangeLabel =
+                  st.tacticalTargeting.type === 'SHELL'
+                    ? st.tacticalShellRangeLabel(bInfo.radiusKm)
+                    : st.tacticalShoreBombardRangeLabel(bInfo.radiusKm);
+                drawTacticalRangeOverlay(
+                  ctx,
+                  tFleet,
+                  st.tacticalTargeting.type,
+                  bInfo.radiusPx,
+                  rangeLabel,
+                  st.bases,
+                  st.fleets,
+                  st.scenarioId,
+                  timeSec,
+                  scale
+                );
+              } else {
+                const facSt = st.factions[tFleet.faction];
+                const aInfo = getFleetAirGroupInfo(
+                  tFleet,
+                  st.ships,
+                  techIds,
+                  st.tacticalTargeting.airstrikeMode,
+                  facSt?.customAircraftModels,
+                  facSt?.activeCustomAircraftIds
+                );
+                const modelNames = aInfo.activeBomberModels
+                  .map((m) => (st.language === 'en' ? m.englishName : m.name))
+                  .join(' / ');
+                drawTacticalRangeOverlay(
+                  ctx,
+                  tFleet,
+                  'AIRSTRIKE',
+                  aInfo.radiusPx,
+                  st.tacticalAirRangeLabel(modelNames, aInfo.radiusKm),
+                  st.bases,
+                  st.fleets,
+                  st.scenarioId,
+                  timeSec,
+                  scale
+                );
+              }
             }
           }
         }
@@ -434,10 +514,51 @@ export const PacificMapCanvas: React.FC = () => {
       tx: number,
       ty: number,
       targetFaction: Fleet['faction'],
-      portLevel = 1
+      portLevel = 1,
+      targetBase?: Base
     ): string => {
       if (!tacticalTargeting) return '';
-      const tFleet = fleets[tacticalTargeting.fleetId];
+
+      if (tacticalTargeting.type === 'BASE_FERRY') {
+        if (targetKind !== 'BASE' || !targetBase || !tacticalTargeting.baseId) return '';
+        const tBase = bases[tacticalTargeting.baseId];
+        if (!tBase || targetBase.id === tBase.id || targetFaction !== tBase.faction) return '';
+        if (targetBase.airfieldLevel < 1) return ` · ${t('tactical.hoverNoAirfield')}`;
+        const facSt = factions[tBase.faction];
+        const ferryModel = tacticalTargeting.ferryModelId
+          ? findAircraftModel(tacticalTargeting.ferryModelId, facSt?.customAircraftModels)
+          : undefined;
+        if (!ferryModel) return '';
+        const inRange = isTargetInRange(tBase.x, tBase.y, tx, ty, ferryModel.combatRadiusPx);
+        if (!inRange) return ` · ${t('tactical.hoverOutOfRange')}`;
+        const room = Math.max(
+          0,
+          getBaseMaxAircraft(targetBase) - getAircraftStockTotal(targetBase.aircraftStock)
+        );
+        if (room <= 0) return ` · ${t('tactical.hoverHangarFull')}`;
+        return ` · ${t('tactical.hoverInRangeFerry', { room })}`;
+      }
+
+      if (tacticalTargeting.type === 'BASE_AIRSTRIKE') {
+        if (!tacticalTargeting.baseId) return '';
+        const tBase = bases[tacticalTargeting.baseId];
+        if (!tBase || !isHostile(tBase.faction, targetFaction, scenarioId)) return '';
+        const facSt = factions[tBase.faction];
+        const techIds = facSt?.completedTechIds ?? [];
+        const radiusPx = getBaseAirGroupInfo(
+          tBase,
+          techIds,
+          tacticalTargeting.airstrikeMode,
+          facSt?.customAircraftModels,
+          facSt?.activeCustomAircraftIds
+        ).radiusPx;
+        const inRange = isTargetInRange(tBase.x, tBase.y, tx, ty, radiusPx);
+        return inRange
+          ? ` · ${t('tactical.hoverInRangeAirstrike')}`
+          : ` · ${t('tactical.hoverOutOfRange')}`;
+      }
+
+      const tFleet = tacticalTargeting.fleetId ? fleets[tacticalTargeting.fleetId] : null;
       if (!tFleet || !isHostile(tFleet.faction, targetFaction, scenarioId)) return '';
       if (tacticalTargeting.type === 'SHELL' && targetKind !== 'FLEET') return '';
       if (tacticalTargeting.type === 'SHORE_BOMBARD' && (targetKind !== 'BASE' || portLevel <= 0)) {
@@ -504,7 +625,8 @@ export const PacificMapCanvas: React.FC = () => {
             hit.base.x,
             hit.base.y,
             hit.base.faction,
-            hit.base.portLevel
+            hit.base.portLevel,
+            hit.base
           ),
       });
     } else {
@@ -540,6 +662,16 @@ export const PacificMapCanvas: React.FC = () => {
     if (!dragStartRef.current.moved) {
       if (tacticalTargeting && e.button === 0) {
         const hit = findHit(e.clientX, e.clientY);
+        if (tacticalTargeting.type === 'BASE_FERRY') {
+          if (
+            hit.base &&
+            hit.base.faction === playerFaction &&
+            hit.base.id !== tacticalTargeting.baseId
+          ) {
+            executeTacticalStrike('BASE', hit.base.id);
+          }
+          return;
+        }
         if (
           tacticalTargeting.type !== 'SHORE_BOMBARD' &&
           hit.fleet &&
@@ -655,7 +787,116 @@ export const PacificMapCanvas: React.FC = () => {
 
       {/* Tactical Targeting Top Banner */}
       {tacticalTargeting && (() => {
-        const tFleet = fleets[tacticalTargeting.fleetId];
+        if (
+          tacticalTargeting.type === 'BASE_AIRSTRIKE' ||
+          tacticalTargeting.type === 'BASE_FERRY'
+        ) {
+          const tBase = tacticalTargeting.baseId ? bases[tacticalTargeting.baseId] : null;
+          if (!tBase) return null;
+          const facSt = factions[tBase.faction];
+          const techIds = facSt?.completedTechIds ?? [];
+          const isFerry = tacticalTargeting.type === 'BASE_FERRY';
+          const ferryModel =
+            isFerry && tacticalTargeting.ferryModelId
+              ? findAircraftModel(tacticalTargeting.ferryModelId, facSt?.customAircraftModels)
+              : undefined;
+          const availFerry =
+            isFerry && tacticalTargeting.ferryModelId
+              ? (tBase.aircraftStock?.[tacticalTargeting.ferryModelId] ?? 0)
+              : 0;
+          const ferryCount =
+            tacticalTargeting.ferryCount && tacticalTargeting.ferryCount > 0
+              ? Math.min(availFerry, tacticalTargeting.ferryCount)
+              : availFerry;
+          const aInfo = !isFerry
+            ? getBaseAirGroupInfo(
+                tBase,
+                techIds,
+                tacticalTargeting.airstrikeMode,
+                facSt?.customAircraftModels,
+                facSt?.activeCustomAircraftIds
+              )
+            : null;
+          const ferryModelName = ferryModel
+            ? i18n.language === 'en'
+              ? ferryModel.englishName
+              : ferryModel.name
+            : '';
+
+          return (
+            <div
+              className={`absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-3 rounded-md border px-4 py-2 text-xs text-[#f3e6c8] shadow-2xl backdrop-blur-md ${
+                isFerry
+                  ? 'border-[#10b981]/80 bg-[#0b221e]/95'
+                  : 'border-[#38bdf8]/80 bg-[#0c1b2e]/95'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 font-bold">
+                <Plane className={`h-4 w-4 ${isFerry ? 'text-[#34d399]' : 'text-[#38bdf8]'}`} />
+                <span className={isFerry ? 'text-[#a7f3d0]' : 'text-[#bae6fd]'}>
+                  {isFerry
+                    ? t('tactical.bannerBaseFerry', {
+                        base: getBaseName(tBase),
+                        model: ferryModelName,
+                        count: ferryCount,
+                        km: ferryModel?.combatRadiusKm ?? 0,
+                      })
+                    : t('tactical.bannerBaseAirstrike', {
+                        base: getBaseName(tBase),
+                        km: aInfo?.radiusKm ?? 0,
+                      })}
+                </span>
+              </div>
+
+              {!isFerry && aInfo && (
+                <div className="flex items-center gap-1 border-l border-[#c5a059]/35 pl-2.5">
+                  {(
+                    [
+                      {
+                        id: 'ALL',
+                        label: t('tactical.airModeAll'),
+                        count: aInfo.diveBombers + aInfo.torpedoBombers,
+                      },
+                      {
+                        id: 'DIVE_BOMBER',
+                        label: t('tactical.airModeDive'),
+                        count: aInfo.diveBombers,
+                      },
+                      {
+                        id: 'TORPEDO_BOMBER',
+                        label: t('tactical.airModeTorpedo'),
+                        count: aInfo.torpedoBombers,
+                      },
+                    ] as Array<{ id: AirstrikeMode; label: string; count: number }>
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      disabled={opt.count === 0}
+                      onClick={() => setTacticalAirstrikeMode(opt.id)}
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-35 ${
+                        tacticalTargeting.airstrikeMode === opt.id
+                          ? 'bg-[#0284c7] text-white'
+                          : 'bg-white/10 text-[#cbd5e1] hover:bg-white/20'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                onClick={cancelTacticalTargeting}
+                className="flex items-center gap-1 rounded bg-[#b82936] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-[#991f2a]"
+              >
+                <X className="h-3.5 w-3.5" />
+                {t('tactical.cancelBtn')}
+              </button>
+            </div>
+          );
+        }
+
+        const tFleet = tacticalTargeting.fleetId ? fleets[tacticalTargeting.fleetId] : null;
         if (!tFleet) return null;
         const facSt = factions[tFleet.faction];
         const techIds = facSt?.completedTechIds ?? [];

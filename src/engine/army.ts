@@ -28,6 +28,7 @@ import {
 } from './standingOrders';
 
 export const MAX_REGIMENTS_PER_DIVISION = 5;
+export const TRANSPORTS_PER_PARATROOPER_REGIMENT = 12;
 
 export interface DivisionStats {
   activeCount: number;
@@ -48,6 +49,9 @@ export interface DivisionStats {
   maxAmmo: number;
   maxFood: number;
   hasTrucks: boolean;
+  paratrooperCount: number;
+  isAirborneCapable: boolean;
+  requiredTransportsForAirdrop: number;
 }
 
 export function getDivisionStats(
@@ -78,6 +82,9 @@ export function getDivisionStats(
       maxAmmo: 200,
       maxFood: 150,
       hasTrucks: false,
+      paratrooperCount: 0,
+      isAirborneCapable: false,
+      requiredTransportsForAirdrop: 0,
     };
   }
 
@@ -95,6 +102,7 @@ export function getDivisionStats(
   let dailyAmmo = 0;
   let dailyFood = 0;
   let truckCount = 0;
+  let paratrooperCount = 0;
 
   for (const r of active) {
     hp += r.hp;
@@ -109,8 +117,9 @@ export function getDivisionStats(
     cargoCapacity += r.cargoCapacity;
     dailyFuel += r.dailyFuel;
     dailyAmmo += r.dailyAmmo;
-    dailyFood += r.type === 'INFANTRY' ? 6 : r.type === 'TRUCK' ? 3 : 5;
+    dailyFood += r.type === 'INFANTRY' || r.type === 'PARATROOPER' ? 6 : r.type === 'TRUCK' ? 3 : 5;
     if (r.type === 'TRUCK') truckCount += 1;
+    if (r.type === 'PARATROOPER') paratrooperCount += 1;
   }
 
   // Accompanied truck regiments boost division road speed and supply endurance
@@ -118,6 +127,10 @@ export function getDivisionStats(
   const maxFuel = Math.max(200, dailyFuel * 12 + truckCount * 450);
   const maxAmmo = Math.max(200, dailyAmmo * 12 + truckCount * 400);
   const maxFood = Math.max(150, dailyFood * 15 + truckCount * 350);
+  const isAirborneCapable = active.length > 0 && paratrooperCount === active.length;
+  const requiredTransportsForAirdrop = isAirborneCapable
+    ? paratrooperCount * TRANSPORTS_PER_PARATROOPER_REGIMENT
+    : 0;
 
   return {
     activeCount: active.length,
@@ -138,6 +151,9 @@ export function getDivisionStats(
     maxAmmo,
     maxFood,
     hasTrucks: truckCount > 0,
+    paratrooperCount,
+    isAirborneCapable,
+    requiredTransportsForAirdrop,
   };
 }
 
@@ -228,7 +244,7 @@ export function resolveDivisionBattle(
     const typeMult =
       r.type === 'ARMOR'
         ? terrainMeta.armorMod
-        : r.type === 'INFANTRY'
+        : r.type === 'INFANTRY' || r.type === 'PARATROOPER'
         ? terrainMeta.infantryMod
         : 1.0;
     atkPower += (r.softAttack + r.hardAttack * 0.6) * typeMult * (0.5 + 0.5 * (r.org / Math.max(1, r.maxOrg)));

@@ -26,6 +26,7 @@ import {
   getRequiredPortLevel,
 } from '../../engine/economy';
 import { getFactionTechBonuses } from '../../engine/battle';
+import { getDistance } from '../../engine/pathfinding';
 import {
   getBaseName,
   getBlueprintName,
@@ -331,12 +332,12 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
           ? Object.values(bases)
               .filter((b) => {
                 if (b.id === base.id || b.faction !== playerFaction || b.airfieldLevel < 1) return false;
-                const dist = Math.hypot(b.x - base.x, b.y - base.y);
+                const dist = getDistance(base.x, base.y, b.x, b.y);
                 return dist <= activeFerryEntry.model!.combatRadiusPx;
               })
               .map((b) => ({
                 base: b,
-                distPx: Math.round(Math.hypot(b.x - base.x, b.y - base.y)),
+                distPx: Math.round(getDistance(base.x, base.y, b.x, b.y)),
                 room: Math.max(0, getBaseMaxAircraft(b) - getAircraftStockTotal(b.aircraftStock)),
               }))
               .sort((a, b) => a.distPx - b.distPx)
@@ -353,7 +354,9 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
             ? t('panels.hangar.roleFighter')
             : role === 'DIVE_BOMBER'
               ? t('panels.hangar.roleDive')
-              : t('panels.hangar.roleTorpedo');
+              : role === 'TRANSPORT'
+                ? t('panels.hangar.roleTransport')
+                : t('panels.hangar.roleTorpedo');
 
         return (
           <div className="space-y-2.5">
@@ -365,7 +368,8 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
                 </span>
                 <span>
                   {t('panels.base.landAir')} <strong>{base.landFighters}</strong> ·{' '}
-                  {t('panels.base.bombers')} <strong>{base.landBombers}</strong>
+                  {t('panels.base.bombers')} <strong>{base.landBombers}</strong> ·{' '}
+                  {t('panels.hangar.roleTransport')} <strong>{base.landTransports ?? 0}</strong>
                 </span>
               </div>
               {base.airfieldLevel < 1 && (
@@ -516,10 +520,15 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
                         </span>
                       </div>
                       <div className="font-mono text-[9px] text-[#453a2c]">
-                        {t('panels.hangar.modelStatsLine', {
-                          km: model.combatRadiusKm,
-                          atk: model.attackPower.toFixed(2),
-                        })}
+                        {model.role === 'TRANSPORT'
+                          ? t('panels.hangar.transportStatsLine', {
+                              km: model.combatRadiusKm,
+                              cargo: model.cargoCapacity ?? 35,
+                            })
+                          : t('panels.hangar.modelStatsLine', {
+                              km: model.combatRadiusKm,
+                              atk: model.attackPower.toFixed(2),
+                            })}
                       </div>
                       <div className="font-mono text-[9px] text-[#5e4d36]">
                         {t('panels.base.prodAircraftCost', {

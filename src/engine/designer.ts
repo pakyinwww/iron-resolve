@@ -362,6 +362,12 @@ export const AIRCRAFT_ROLE_BASE_SPECS: Record<AircraftRole, AircraftRoleBaseSpec
     attackPower: 0.96,
     designFeeBase: 550,
   },
+  TRANSPORT: {
+    combatRadiusKm: 1100,
+    combatRadiusPx: 240,
+    attackPower: 0.25,
+    designFeeBase: 620,
+  },
 };
 
 export function getAircraftDesignBudget(completedTechIds: string[]): number {
@@ -410,6 +416,9 @@ export function previewAircraftDesign(
     combatRadiusKm,
     combatRadiusPx,
     attackPower,
+    ...(rawInput.role === 'TRANSPORT'
+      ? { cargoCapacity: Math.round(35 + framePts * 7 + fpPts * 4) }
+      : {}),
     isCustom: true,
   };
 

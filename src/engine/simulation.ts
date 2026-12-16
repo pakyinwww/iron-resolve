@@ -71,6 +71,7 @@ import {
   unloadCargoAtBase,
 } from './standingOrders';
 import { findSeaRoute, getDistance, getWrappedDeltaX, wrapX } from './pathfinding';
+import { stepAirBridgesDaily } from './airTransport';
 
 function pushTelegram(
   list: TelegramMessage[],
@@ -840,6 +841,9 @@ export function advanceOneDay(prevState: GameState): GameState {
       i18n.t(cut ? 'rail.interrupted' : 'rail.cargo', { fuel: job.fuel, ammo: job.ammo }),
       'LOGISTICS');
   });
+
+  // 7b. Automated Daily Air Bridges
+  nextState = stepAirBridgesDaily(nextState, nextDay, dateStr);
 
   // 8. Run Strategic AI every 6 days for all non-player factions
   if (nextDay % 6 === 0) {

@@ -16,7 +16,13 @@ import {
   Ship,
 } from '../types/game';
 import { ADMIRAL_TEMPLATES } from './admirals';
-import { hydrateBaseAircraftStock, hydrateShipAirWingStock } from './aircraft';
+import {
+  getAircraftStockTotal,
+  getBaseMaxAircraft,
+  hydrateBaseAircraftStock,
+  hydrateShipAirWingStock,
+  syncBaseAircraftCounts,
+} from './aircraft';
 import { BASE_TEMPLATES } from './bases';
 import { createRegiment } from './regiments';
 import { createShipFromBlueprint } from './ships';
@@ -638,6 +644,30 @@ export function createInitialGameState(
     const techIds = syncedFactions[base.faction]?.completedTechIds ?? [];
     bases[bid] = hydrateBaseAircraftStock(base, techIds);
   }
+  // Seed historical starter transport aircraft at major airfields
+  const starterTransports: Array<[string, string, number]> = [
+    ['san_francisco', 'usn_c47', 24],
+    ['pearl_harbor', 'usn_c47', 16],
+    ['scapa_flow', 'rn_dakota', 16],
+    ['cairo', 'rn_dakota', 16],
+    ['chongqing', 'roc_c47', 14],
+    ['kunming', 'roc_c47', 16],
+    ['moscow', 'ussr_li2', 18],
+    ['berlin', 'kms_ju52', 20],
+    ['kiel', 'kms_ju52', 12],
+    ['kure', 'ijn_l2d', 12],
+    ['yokosuka', 'ijn_l2d', 10],
+    ['rome', 'rm_sm82', 12],
+  ];
+  for (const [bid, modelId, count] of starterTransports) {
+    const b = bases[bid];
+    if (!b || b.airfieldLevel < 1) continue;
+    const room = Math.max(0, getBaseMaxAircraft(b) - getAircraftStockTotal(b.aircraftStock));
+    const add = Math.min(count, room);
+    if (add <= 0) continue;
+    const stock = { ...(b.aircraftStock ?? {}), [modelId]: (b.aircraftStock?.[modelId] ?? 0) + add };
+    bases[bid] = syncBaseAircraftCounts({ ...b, aircraftStock: stock });
+  }
   for (const [sid, ship] of Object.entries(ships)) {
     if (ship.airWing.maxCapacity > 0) {
       const techIds = syncedFactions[ship.faction]?.completedTechIds ?? [];
@@ -660,6 +690,7 @@ export function createInitialGameState(
     bases,
     landShipments: [],
     landLineStates: createInitialLandLineStates(),
+    airBridges: [],
     ships,
     fleets,
     regiments,

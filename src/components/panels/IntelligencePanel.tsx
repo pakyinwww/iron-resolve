@@ -216,6 +216,7 @@ export const IntelligencePanel: React.FC = () => {
   const regimentCountsByType = useMemo(() => {
     const counts = {
       INFANTRY: { active: 0, building: 0 },
+      PARATROOPER: { active: 0, building: 0 },
       ARMOR: { active: 0, building: 0 },
       ARTILLERY: { active: 0, building: 0 },
       TRUCK: { active: 0, building: 0 },
@@ -253,6 +254,7 @@ export const IntelligencePanel: React.FC = () => {
       DIVE_BOMBER: '',
       TORPEDO_BOMBER: '',
       SEAPLANE: '',
+      TRANSPORT: '',
     };
     for (const role of ALL_AIRCRAFT_ROLES) {
       const m = getActiveAircraftModel(

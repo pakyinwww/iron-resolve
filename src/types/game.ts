@@ -98,7 +98,7 @@ export type ShipClass = 'BB' | 'CV' | 'CVL' | 'CA' | 'CL' | 'DD' | 'SS' | 'AO';
 
 export type ShipStatus = 'ACTIVE' | 'REPAIRING' | 'BUILDING' | 'SUNK';
 
-export type RegimentType = 'INFANTRY' | 'ARMOR' | 'ARTILLERY' | 'TRUCK';
+export type RegimentType = 'INFANTRY' | 'ARMOR' | 'ARTILLERY' | 'TRUCK' | 'PARATROOPER';
 
 export type TankChassisClass = 'LIGHT' | 'MEDIUM' | 'HEAVY' | 'SUPER_HEAVY';
 
@@ -346,8 +346,10 @@ export interface Base {
   maxStockpile?: LocalStockpile;
   landFighters: number;
   landBombers: number;
-  /** Per-model base hangar stock (synced with landFighters / landBombers). */
+  landTransports?: number;
+  /** Per-model base hangar stock (synced with landFighters / landBombers / landTransports). */
   aircraftStock?: AircraftStock;
+  lastAirstrikeDay?: number;
   dailyOutput: Resources; // strategic resource generation
   neighbors: string[]; // sea lane connected base IDs
   strategicValue: number; // VP value
@@ -386,7 +388,7 @@ export interface Fleet {
   lastAirstrikeDay?: number;
 }
 
-export type AircraftRole = 'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER' | 'SEAPLANE';
+export type AircraftRole = 'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER' | 'SEAPLANE' | 'TRANSPORT';
 
 export type AirstrikeMode = 'ALL' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER';
 
@@ -399,20 +401,52 @@ export interface AircraftModel {
   combatRadiusKm: number;
   combatRadiusPx: number;
   attackPower: number;
+  /** Per-aircraft supply lift capacity per sortie (TRANSPORT role). */
+  cargoCapacity?: number;
   requiredTechId?: string;
   isCustom?: boolean;
   /** Optional explicit per-aircraft production cost (funds + local aluminum). */
   unitCost?: { funds: number; aluminum: number };
 }
 
-export type TacticalOrderType = 'SHELL' | 'SHORE_BOMBARD' | 'AIRSTRIKE';
+export interface AirBridge {
+  id: string;
+  faction: Faction;
+  fromBaseId: string;
+  toBaseId: string;
+  enabled: boolean;
+  /** Max transport aircraft sorties allocated per day (0 = use all in-range transports at origin). */
+  allocatedTransports: number;
+  /** Optional fighter escort count from origin base to reduce enemy interception risk. */
+  escortFighters: number;
+  /** Cargo resource keys to airlift each day. */
+  cargoFilter: CargoResourceKey[];
+  /** Automatically skip daily run if estimated interception risk is high. */
+  pauseOnDanger?: boolean;
+  lastRunDay?: number;
+  lastDelivered?: number;
+  lastLosses?: number;
+}
+
+export type TacticalOrderType =
+  | 'SHELL'
+  | 'SHORE_BOMBARD'
+  | 'AIRSTRIKE'
+  | 'BASE_AIRSTRIKE'
+  | 'BASE_FERRY'
+  | 'BASE_AIRLIFT'
+  | 'AIRBORNE_ASSAULT';
 
 export interface TacticalTargetingState {
   type: TacticalOrderType;
-  fleetId: string;
+  fleetId?: string;
+  baseId?: string;
   airstrikeMode: AirstrikeMode;
   /** Optional player-customized per-model sortie package; null/undefined = auto-compose. */
   customSortieStock?: AircraftStock | null;
+  /** For BASE_FERRY: aircraft model ID and count (undefined/<=0 means all available). */
+  ferryModelId?: string;
+  ferryCount?: number;
 }
 
 export interface StrikeVisualEffect {
@@ -599,6 +633,7 @@ export interface LandShipment {
 export interface GameState {
   landShipments: LandShipment[];
   landLineStates: Record<string, LandLineState>;
+  airBridges?: AirBridge[];
   screen: 'TITLE' | 'PLAYING';
   scenarioId: string;
   playerFaction: Faction;

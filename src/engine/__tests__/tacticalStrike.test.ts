@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { getFleetAirGroupInfo } from '../../data/aircraft';
+import { getBaseAirGroupInfo, getFleetAirGroupInfo } from '../../data/aircraft';
 import { createInitialGameState } from '../../data/scenarios';
+import { useGameStore } from '../../store/gameStore';
 import {
   autoResolveAmphibiousTactical,
   commitAmphibiousTacticalToBattle,
@@ -8,8 +9,12 @@ import {
 } from '../amphibiousBattle';
 import { applyBattleResult } from '../battle';
 import {
+  BASE_AIRSTRIKE_AMMO_COST,
+  BASE_AIRSTRIKE_FUEL_COST,
   checkAirstrikeReadiness,
+  checkBaseAirstrikeReadiness,
   checkBombardReadiness,
+  executeBaseAirstrike,
   executeDirectAirstrike,
   executeDirectBombardment,
   getFleetBombardRange,
@@ -194,5 +199,97 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     expect(afterState.activeBattle).toBeNull();
     expect(afterState.bases[targetBase.id].faction).toBe(targetBase.faction);
     expect(afterState.bases[targetBase.id].fuel).toBeLessThan(fuelBefore);
+  });
+
+  it('executes land-based air corps airstrike on surrounding hostile base within combat radius and enforces daily cooldown', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
+    const origin = state.bases['takao'];
+    const target = state.bases['manila']; // Hostile USN base nearby Takao
+
+    // Place Manila at 190px from Takao: outside D3A Val (165px) but inside B5N Kate (215px)
+    target.x = origin.x;
+    target.y = origin.y + 190;
+    origin.airfieldLevel = 3;
+    origin.fuel = 500;
+    origin.ammo = 500;
+    origin.aircraftStock = { ijn_a6m2: 18, ijn_d3a: 15, ijn_b5n: 15 };
+    origin.landFighters = 18;
+    origin.landBombers = 30;
+
+    const allInfo = getBaseAirGroupInfo(origin, [], 'ALL');
+    const tbInfo = getBaseAirGroupInfo(origin, [], 'TORPEDO_BOMBER');
+    expect(allInfo.radiusPx).toBe(165);
+    expect(tbInfo.radiusPx).toBe(215);
+
+    expect(checkBaseAirstrikeReadiness(state, origin.id, 'ALL')).toEqual({ ok: true });
+    // Combined wave (165px) cannot reach 190px; Torpedo bomber wave (215px) CAN
+    expect(executeBaseAirstrike(state, origin.id, 'BASE', target.id, 'ALL')).toBeNull();
+
+    const targetFuelBefore = target.fuel;
+    const originFuelBefore = origin.fuel;
+    const originAmmoBefore = origin.ammo;
+
+    const outcome = executeBaseAirstrike(state, origin.id, 'BASE', target.id, 'TORPEDO_BOMBER');
+    expect(outcome).not.toBeNull();
+    expect(outcome!.effect.type).toBe('BASE_AIRSTRIKE');
+    expect(outcome!.nextState.bases[target.id].fuel).toBeLessThan(targetFuelBefore);
+    expect(outcome!.nextState.bases[origin.id].fuel).toBe(
+      originFuelBefore - BASE_AIRSTRIKE_FUEL_COST
+    );
+    expect(outcome!.nextState.bases[origin.id].ammo).toBe(
+      originAmmoBefore - BASE_AIRSTRIKE_AMMO_COST
+    );
+    expect(outcome!.nextState.bases[origin.id].lastAirstrikeDay).toBe(state.dayCount);
+
+    // Daily cooldown prevents a second base airstrike on the same day
+    expect(checkBaseAirstrikeReadiness(outcome!.nextState, origin.id, 'TORPEDO_BOMBER')).toEqual({
+      ok: false,
+      reason: 'ALREADY_USED_TODAY',
+    });
+    expect(
+      executeBaseAirstrike(outcome!.nextState, origin.id, 'BASE', target.id, 'TORPEDO_BOMBER')
+    ).toBeNull();
+  });
+
+  it('supports map-based BASE_FERRY targeting through gameStore within aircraft radius', () => {
+    const init = createInitialGameState('tora_1941', 'IJN');
+    const origin = {
+      ...init.bases['kure'],
+      airfieldLevel: 3,
+      fuel: 500,
+      aircraftStock: { ijn_a6m2: 20, ijn_b5n: 12 },
+      landFighters: 20,
+      landBombers: 12,
+    };
+    const dest = {
+      ...init.bases['yokosuka'],
+      x: origin.x + 80,
+      y: origin.y,
+      airfieldLevel: 3,
+      aircraftStock: { ijn_a6m2: 5 },
+      landFighters: 5,
+      landBombers: 0,
+    };
+
+    useGameStore.setState({
+      ...init,
+      bases: {
+        ...init.bases,
+        [origin.id]: origin,
+        [dest.id]: dest,
+      },
+      tacticalTargeting: null,
+      lastStrikeEffect: null,
+    });
+
+    useGameStore.getState().startBaseFerryTargeting(origin.id, 'ijn_a6m2', 10);
+    expect(useGameStore.getState().tacticalTargeting?.type).toBe('BASE_FERRY');
+
+    const ok = useGameStore.getState().executeTacticalStrike('BASE', dest.id);
+    expect(ok).toBe(true);
+    expect(useGameStore.getState().tacticalTargeting).toBeNull();
+    expect(useGameStore.getState().bases[origin.id].aircraftStock?.['ijn_a6m2']).toBe(10);
+    expect(useGameStore.getState().bases[dest.id].aircraftStock?.['ijn_a6m2']).toBe(15);
+    expect(useGameStore.getState().lastStrikeEffect?.type).toBe('BASE_FERRY');
   });
 });

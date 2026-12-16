@@ -21,7 +21,9 @@ describe('Unified Aircraft Hangar, Ferry, AO Transport & Sortie Composition', ()
     const state = createInitialGameState('tora_1941', 'IJN');
     const kure = state.bases['kure'];
     expect(kure.aircraftStock).toBeDefined();
-    expect(getAircraftStockTotal(kure.aircraftStock)).toBe(kure.landFighters + kure.landBombers);
+    expect(getAircraftStockTotal(kure.aircraftStock)).toBe(
+      kure.landFighters + kure.landBombers + (kure.landTransports ?? 0)
+    );
 
     const carriers = Object.values(state.ships).filter((s) => s.airWing.maxCapacity > 0);
     expect(carriers.length).toBeGreaterThan(0);

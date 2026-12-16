@@ -850,6 +850,176 @@ export const AIRCRAFT_MODELS: AircraftModel[] = [
     attackPower: 1.25,
     requiredTechId: 'air_1',
   },
+
+  // ================= TRANSPORT AIRCRAFT (WWII Historical) =================
+  // USN
+  {
+    id: 'usn_c47',
+    name: 'C-47 空中火車運輸機',
+    englishName: 'C-47 Skytrain',
+    faction: 'USN',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1200,
+    combatRadiusPx: 260,
+    attackPower: 0.2,
+    cargoCapacity: 40,
+  },
+  {
+    id: 'usn_c46',
+    name: 'C-46 突擊隊運輸機',
+    englishName: 'C-46 Commando',
+    faction: 'USN',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1450,
+    combatRadiusPx: 310,
+    attackPower: 0.25,
+    cargoCapacity: 65,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'usn_c54',
+    name: 'C-54 空中霸王重型運輸機',
+    englishName: 'C-54 Skymaster',
+    faction: 'USN',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1900,
+    combatRadiusPx: 400,
+    attackPower: 0.3,
+    cargoCapacity: 105,
+    requiredTechId: 'air_2',
+  },
+  // RN
+  {
+    id: 'rn_dakota',
+    name: '達科他運輸機 (Dakota)',
+    englishName: 'Dakota C-47',
+    faction: 'RN',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1200,
+    combatRadiusPx: 260,
+    attackPower: 0.2,
+    cargoCapacity: 40,
+  },
+  {
+    id: 'rn_york',
+    name: '約克式重型運輸機',
+    englishName: 'Avro York',
+    faction: 'RN',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1750,
+    combatRadiusPx: 370,
+    attackPower: 0.28,
+    cargoCapacity: 90,
+    requiredTechId: 'air_2',
+  },
+  // ROC
+  {
+    id: 'roc_c47',
+    name: 'C-47 駝峰運輸機',
+    englishName: 'C-47 Skytrain (CNAC)',
+    faction: 'ROC',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1200,
+    combatRadiusPx: 260,
+    attackPower: 0.2,
+    cargoCapacity: 40,
+  },
+  {
+    id: 'roc_c46',
+    name: 'C-46 駝峰重運機',
+    englishName: 'C-46 Commando (CNAC)',
+    faction: 'ROC',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1450,
+    combatRadiusPx: 310,
+    attackPower: 0.25,
+    cargoCapacity: 65,
+    requiredTechId: 'air_1',
+  },
+  // USSR
+  {
+    id: 'ussr_li2',
+    name: 'Li-2 運輸機',
+    englishName: 'Lisunov Li-2',
+    faction: 'USSR',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1150,
+    combatRadiusPx: 250,
+    attackPower: 0.22,
+    cargoCapacity: 38,
+  },
+  {
+    id: 'ussr_il12',
+    name: 'Il-12 運輸機',
+    englishName: 'Ilyushin Il-12',
+    faction: 'USSR',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1550,
+    combatRadiusPx: 330,
+    attackPower: 0.26,
+    cargoCapacity: 70,
+    requiredTechId: 'air_2',
+  },
+  // KMS
+  {
+    id: 'kms_ju52',
+    name: 'Ju 52 運輸機',
+    englishName: 'Junkers Ju 52/3m',
+    faction: 'KMS',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1000,
+    combatRadiusPx: 220,
+    attackPower: 0.22,
+    cargoCapacity: 32,
+  },
+  {
+    id: 'kms_me323',
+    name: 'Me 323 巨人重型運輸機',
+    englishName: 'Me 323 Gigant',
+    faction: 'KMS',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1200,
+    combatRadiusPx: 260,
+    attackPower: 0.3,
+    cargoCapacity: 90,
+    requiredTechId: 'air_1',
+  },
+  // IJN
+  {
+    id: 'ijn_l2d',
+    name: '零式運輸機 (L2D)',
+    englishName: 'L2D Tabby',
+    faction: 'IJN',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1150,
+    combatRadiusPx: 250,
+    attackPower: 0.2,
+    cargoCapacity: 36,
+  },
+  {
+    id: 'ijn_ki57',
+    name: '百式運輸機 (Ki-57)',
+    englishName: 'Ki-57 Topsy',
+    faction: 'IJN',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1350,
+    combatRadiusPx: 290,
+    attackPower: 0.24,
+    cargoCapacity: 52,
+    requiredTechId: 'air_1',
+  },
+  // RM
+  {
+    id: 'rm_sm82',
+    name: 'SM.82 袋鼠運輸機',
+    englishName: 'SM.82 Canguru',
+    faction: 'RM',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1150,
+    combatRadiusPx: 250,
+    attackPower: 0.24,
+    cargoCapacity: 42,
+  },
 ];
 
 /**
@@ -1090,7 +1260,9 @@ export function getAircraftUnitCost(model: AircraftModel): { funds: number; alum
         ? 42
         : model.role === 'TORPEDO_BOMBER'
           ? 44
-          : 30;
+          : model.role === 'TRANSPORT'
+            ? 48
+            : 30;
   const baseAlum =
     model.role === 'FIGHTER'
       ? 14
@@ -1098,7 +1270,9 @@ export function getAircraftUnitCost(model: AircraftModel): { funds: number; alum
         ? 17
         : model.role === 'TORPEDO_BOMBER'
           ? 18
-          : 12;
+          : model.role === 'TRANSPORT'
+            ? 20
+            : 12;
 
   let mult = 1.0;
   if (model.isCustom) {
@@ -1122,6 +1296,10 @@ export function getAircraftUnitCost(model: AircraftModel): { funds: number; alum
 export function getAircraftRequiredIndustryLevel(model: AircraftModel): number {
   if (model.requiredTechId === 'air_3' || model.requiredTechId === 'air_2') return 3;
   if (model.isCustom && model.attackPower >= 1.35) return 3;
+  if (model.role === 'TRANSPORT') {
+    if (model.requiredTechId === 'air_1' || model.isCustom) return 2;
+    return 1;
+  }
   if (model.requiredTechId === 'air_1' || model.role !== 'FIGHTER' || model.isCustom) return 2;
   return 1;
 }
@@ -1179,18 +1357,90 @@ export function syncBaseAircraftCounts(
   const stock = normalizeAircraftStock(base.aircraftStock);
   let landFighters = 0;
   let landBombers = 0;
+  let landTransports = 0;
   for (const [mid, cnt] of Object.entries(stock)) {
     const m = findAircraftModel(mid, customModels);
     if (!m) continue;
     if (m.role === 'FIGHTER') landFighters += cnt;
     else if (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER') landBombers += cnt;
+    else if (m.role === 'TRANSPORT') landTransports += cnt;
   }
   return {
     ...base,
     landFighters,
     landBombers,
+    landTransports,
     aircraftStock: stock,
   };
+}
+
+export interface BaseTransportInfo {
+  totalTransports: number;
+  maxRadiusPx: number;
+  maxRadiusKm: number;
+  totalCargoCapacity: number;
+  entries: Array<{ model: AircraftModel; count: number; cargoPerPlane: number }>;
+}
+
+export function getBaseTransportInfo(
+  base: Base,
+  customModels?: AircraftModel[],
+  minRangePx = 0
+): BaseTransportInfo {
+  const stock = base.aircraftStock ?? {};
+  let totalTransports = 0;
+  let maxRadiusPx = 0;
+  let maxRadiusKm = 0;
+  let totalCargoCapacity = 0;
+  const entries: Array<{ model: AircraftModel; count: number; cargoPerPlane: number }> = [];
+
+  for (const [mid, cnt] of Object.entries(stock)) {
+    if (cnt <= 0) continue;
+    const m = findAircraftModel(mid, customModels);
+    if (!m || m.role !== 'TRANSPORT') continue;
+    if (minRangePx > 0 && m.combatRadiusPx < minRangePx) continue;
+    const cargoPerPlane = m.cargoCapacity ?? 35;
+    totalTransports += cnt;
+    totalCargoCapacity += cnt * cargoPerPlane;
+    if (m.combatRadiusPx > maxRadiusPx) maxRadiusPx = m.combatRadiusPx;
+    if (m.combatRadiusKm > maxRadiusKm) maxRadiusKm = m.combatRadiusKm;
+    entries.push({ model: m, count: cnt, cargoPerPlane });
+  }
+
+  entries.sort((a, b) => b.cargoPerPlane - a.cargoPerPlane);
+
+  return {
+    totalTransports,
+    maxRadiusPx,
+    maxRadiusKm,
+    totalCargoCapacity,
+    entries,
+  };
+}
+
+export function applyTransportLossesToBase(
+  base: Base,
+  lossCount: number,
+  customModels?: AircraftModel[],
+  minRangePx = 0
+): Base {
+  let rem = Math.max(0, Math.floor(lossCount));
+  if (rem <= 0 || !base.aircraftStock) return base;
+  const stock = { ...base.aircraftStock };
+  const candidates = Object.entries(stock)
+    .filter(([, cnt]) => cnt > 0)
+    .map(([mid, cnt]) => ({ mid, cnt, model: findAircraftModel(mid, customModels) }))
+    .filter((e) => e.model?.role === 'TRANSPORT' && (minRangePx <= 0 || e.model.combatRadiusPx >= minRangePx))
+    .sort((a, b) => (a.model?.cargoCapacity ?? 35) - (b.model?.cargoCapacity ?? 35));
+
+  for (const c of candidates) {
+    if (rem <= 0) break;
+    const take = Math.min(c.cnt, rem);
+    stock[c.mid] = c.cnt - take;
+    rem -= take;
+  }
+
+  return syncBaseAircraftCounts({ ...base, aircraftStock: stock }, customModels);
 }
 
 export function hydrateShipAirWingStock(
@@ -1313,6 +1563,214 @@ export function composeSortiePackage(
     customModels,
     activeCustomIds
   );
+
+  const chosen: AircraftStock = {};
+
+  if (options?.customSortieStock) {
+    for (const [mid, req] of Object.entries(options.customSortieStock)) {
+      const avail = available[mid] ?? 0;
+      const take = Math.min(avail, Math.max(0, Math.floor(req)));
+      if (take <= 0) continue;
+      const m = findAircraftModel(mid, customModels);
+      if (!m) continue;
+      if (targetDistPx > 0 && m.combatRadiusPx < targetDistPx) continue;
+      chosen[mid] = take;
+    }
+  } else {
+    for (const [mid, avail] of Object.entries(available)) {
+      if (avail <= 0) continue;
+      const m = findAircraftModel(mid, customModels);
+      if (!m) continue;
+      if (targetDistPx > 0 && m.combatRadiusPx < targetDistPx) continue;
+      const include =
+        m.role === 'FIGHTER' ||
+        (mode === 'DIVE_BOMBER' && m.role === 'DIVE_BOMBER') ||
+        (mode === 'TORPEDO_BOMBER' && m.role === 'TORPEDO_BOMBER') ||
+        (mode === 'ALL' && (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'));
+      if (include) {
+        chosen[mid] = avail;
+      }
+    }
+  }
+
+  let fighters = 0;
+  let diveBombers = 0;
+  let torpedoBombers = 0;
+  let bomberPowerSum = 0;
+  let fighterPowerSum = 0;
+  const models: AircraftModel[] = [];
+  const bomberRadiiPx: number[] = [];
+  const bomberRadiiKm: number[] = [];
+
+  for (const [mid, cnt] of Object.entries(chosen)) {
+    const m = findAircraftModel(mid, customModels);
+    if (!m || cnt <= 0) continue;
+    models.push(m);
+    if (m.role === 'FIGHTER') {
+      fighters += cnt;
+      fighterPowerSum += cnt * m.attackPower;
+    } else if (m.role === 'DIVE_BOMBER') {
+      diveBombers += cnt;
+      bomberPowerSum += cnt * m.attackPower;
+      bomberRadiiPx.push(m.combatRadiusPx);
+      bomberRadiiKm.push(m.combatRadiusKm);
+    } else if (m.role === 'TORPEDO_BOMBER') {
+      torpedoBombers += cnt;
+      bomberPowerSum += cnt * m.attackPower;
+      bomberRadiiPx.push(m.combatRadiusPx);
+      bomberRadiiKm.push(m.combatRadiusKm);
+    }
+  }
+
+  const strikeBombers = diveBombers + torpedoBombers;
+  const radiusPx = bomberRadiiPx.length > 0 ? Math.min(...bomberRadiiPx) : 0;
+  const radiusKm = bomberRadiiKm.length > 0 ? Math.min(...bomberRadiiKm) : 0;
+
+  return {
+    stock: chosen,
+    fighters,
+    diveBombers,
+    torpedoBombers,
+    strikeBombers,
+    radiusPx,
+    radiusKm,
+    avgBomberPower: strikeBombers > 0 ? bomberPowerSum / strikeBombers : 1.0,
+    avgFighterPower: fighters > 0 ? fighterPowerSum / fighters : 1.0,
+    models,
+  };
+}
+
+export interface BaseAirGroupInfo {
+  fighterModel: AircraftModel;
+  diveBomberModel: AircraftModel;
+  torpedoBomberModel: AircraftModel;
+  fighters: number;
+  diveBombers: number;
+  torpedoBombers: number;
+  /** Effective combat radius in map pixels for the selected airstrike mode. */
+  radiusPx: number;
+  /** Effective combat radius in km for the selected airstrike mode. */
+  radiusKm: number;
+  /** Number of strike bombers participating in the selected mode. */
+  strikeBombers: number;
+  /** Participating bomber models for display. */
+  activeBomberModels: AircraftModel[];
+}
+
+/**
+ * Computes a base's land-based air corps counts, active aircraft models,
+ * and effective airstrike combat radius based on the selected strike mode.
+ */
+export function getBaseAirGroupInfo(
+  base: Base,
+  completedTechIds: string[],
+  mode: AirstrikeMode = 'ALL',
+  customModels?: AircraftModel[],
+  activeCustomIds?: Partial<Record<AircraftRole, string>>
+): BaseAirGroupInfo {
+  const fighterModel = getActiveAircraftModel(
+    base.faction,
+    'FIGHTER',
+    completedTechIds,
+    customModels,
+    activeCustomIds
+  );
+  const diveBomberModel = getActiveAircraftModel(
+    base.faction,
+    'DIVE_BOMBER',
+    completedTechIds,
+    customModels,
+    activeCustomIds
+  );
+  const torpedoBomberModel = getActiveAircraftModel(
+    base.faction,
+    'TORPEDO_BOMBER',
+    completedTechIds,
+    customModels,
+    activeCustomIds
+  );
+
+  const hydrated = hydrateBaseAircraftStock(base, completedTechIds, customModels, activeCustomIds);
+  const stock = hydrated.aircraftStock ?? {};
+
+  let fighters = 0;
+  let diveBombers = 0;
+  let torpedoBombers = 0;
+  let strikeBombers = 0;
+  const activeBomberModels: AircraftModel[] = [];
+  const seen = new Set<string>();
+
+  for (const [mid, cnt] of Object.entries(stock)) {
+    if (cnt <= 0) continue;
+    const m = findAircraftModel(mid, customModels);
+    if (!m) continue;
+    if (m.role === 'FIGHTER') {
+      fighters += cnt;
+    } else if (m.role === 'DIVE_BOMBER') {
+      diveBombers += cnt;
+    } else if (m.role === 'TORPEDO_BOMBER') {
+      torpedoBombers += cnt;
+    }
+
+    const matchMode =
+      (mode === 'DIVE_BOMBER' && m.role === 'DIVE_BOMBER') ||
+      (mode === 'TORPEDO_BOMBER' && m.role === 'TORPEDO_BOMBER') ||
+      (mode === 'ALL' && (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'));
+    if (matchMode) {
+      strikeBombers += cnt;
+      if (!seen.has(m.id)) {
+        seen.add(m.id);
+        activeBomberModels.push(m);
+      }
+    }
+  }
+
+  let radiusPx = 0;
+  let radiusKm = 0;
+  if (activeBomberModels.length > 0) {
+    radiusPx = Math.min(...activeBomberModels.map((m) => m.combatRadiusPx));
+    radiusKm = Math.min(...activeBomberModels.map((m) => m.combatRadiusKm));
+  } else {
+    const fallbackModel =
+      mode === 'TORPEDO_BOMBER' ? torpedoBomberModel : diveBomberModel;
+    radiusPx = fallbackModel.combatRadiusPx;
+    radiusKm = fallbackModel.combatRadiusKm;
+  }
+
+  return {
+    fighterModel,
+    diveBomberModel,
+    torpedoBomberModel,
+    fighters,
+    diveBombers,
+    torpedoBombers,
+    radiusPx,
+    radiusKm,
+    strikeBombers,
+    activeBomberModels,
+  };
+}
+
+/**
+ * Composes an airstrike sortie package from a base's land-based air corps hangar stock.
+ */
+export function composeBaseSortiePackage(
+  base: Base,
+  completedTechIds: string[],
+  mode: AirstrikeMode = 'ALL',
+  options?: {
+    targetDistPx?: number;
+    customSortieStock?: AircraftStock | null;
+    customModels?: AircraftModel[];
+    activeCustomIds?: Partial<Record<AircraftRole, string>>;
+  }
+): SortieComposition {
+  const customModels = options?.customModels;
+  const activeCustomIds = options?.activeCustomIds;
+  const targetDistPx = options?.targetDistPx ?? 0;
+
+  const hydrated = hydrateBaseAircraftStock(base, completedTechIds, customModels, activeCustomIds);
+  const available = hydrated.aircraftStock ?? {};
 
   const chosen: AircraftStock = {};
 

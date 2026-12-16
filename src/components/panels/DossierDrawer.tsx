@@ -29,6 +29,7 @@ import {
   composeSortiePackage,
   findAircraftModel,
   getAircraftStockTotal,
+  getBaseAirGroupInfo,
   getFleetAirGroupInfo,
   getFleetCombatAircraftStock,
   getFleetTransportAircraftCapacity,
@@ -36,7 +37,11 @@ import {
 import { estimateRouteDays, findSeaRoute } from '../../engine/pathfinding';
 import { LAND_LINES } from '../../engine/landTransport';
 import { getFleetCargoCapacity, getFleetLstCapacity, getFleetSpeed } from '../../engine/simulation';
-import { getFleetBombardRange } from '../../engine/tacticalStrike';
+import {
+  BASE_AIRSTRIKE_AMMO_COST,
+  BASE_AIRSTRIKE_FUEL_COST,
+  getFleetBombardRange,
+} from '../../engine/tacticalStrike';
 import {
   getBaseDailyFoodOutput,
   getBaseEffectiveDailyOutput,
@@ -299,11 +304,13 @@ const BaseListView: React.FC = () => {
 
 /* ==================== BASE PANEL ==================== */
 const BasePanel: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const selectedBaseId = useGameStore((s) => s.selectedBaseId);
   const bases = useGameStore((s) => s.bases);
   const fleets = useGameStore((s) => s.fleets);
+  const ships = useGameStore((s) => s.ships);
   const playerFaction = useGameStore((s) => s.playerFaction);
+  const dayCount = useGameStore((s) => s.dayCount);
   const selectFleet = useGameStore((s) => s.selectFleet);
   const selectDivision = useGameStore((s) => s.selectDivision);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
@@ -311,6 +318,18 @@ const BasePanel: React.FC = () => {
   const factions = useGameStore((s) => s.factions);
   const upgradeBaseFacility = useGameStore((s) => s.upgradeBaseFacility);
   const createFleet = useGameStore((s) => s.createFleet);
+  const repairShip = useGameStore((s) => s.repairShip);
+  const transferShipToFleet = useGameStore((s) => s.transferShipToFleet);
+  const tacticalTargeting = useGameStore((s) => s.tacticalTargeting);
+  const startBaseAirstrikeTargeting = useGameStore((s) => s.startBaseAirstrikeTargeting);
+  const startBaseFerryTargeting = useGameStore((s) => s.startBaseFerryTargeting);
+  const setBaseFerryParams = useGameStore((s) => s.setBaseFerryParams);
+  const setTacticalAirstrikeMode = useGameStore((s) => s.setTacticalAirstrikeMode);
+  const cancelTacticalTargeting = useGameStore((s) => s.cancelTacticalTargeting);
+
+  const [preferredAirMode, setPreferredAirMode] = useState<AirstrikeMode>('ALL');
+  const [selectedFerryModelId, setSelectedFerryModelId] = useState<string>('');
+  const [ferryAmountMode, setFerryAmountMode] = useState<'TEN' | 'ALL'>('ALL');
 
   const base = selectedBaseId ? bases[selectedBaseId] : null;
   if (!base) return <BaseListView />;
@@ -318,6 +337,15 @@ const BasePanel: React.FC = () => {
   const isFriendly = base.faction === playerFaction;
   const pf = factions[playerFaction];
   const dockedFleets = Object.values(fleets).filter((f) => f.baseId === base.id);
+  const friendlyDockedFleets = dockedFleets.filter((f) => f.faction === playerFaction);
+  const reserveShips = Object.values(ships).filter(
+    (s) =>
+      s.baseId === base.id &&
+      !s.fleetId &&
+      s.status !== 'SUNK' &&
+      s.status !== 'BUILDING' &&
+      s.faction === base.faction
+  );
   const stationedDivisions = Object.values(divisions ?? {}).filter((d) => d.baseId === base.id);
   const locBaseName = getBaseName(base);
   const effOutput = getBaseEffectiveDailyOutput(base);
@@ -506,6 +534,274 @@ const BasePanel: React.FC = () => {
         </div>
       </div>
 
+      {/* Base Air Corps Operations (Airstrike & Map Ferry) */}
+      {isFriendly && (() => {
+        const isEn = i18n.language === 'en';
+        const completedTechIds = pf.completedTechIds ?? [];
+        const isThisBaseTargeting = tacticalTargeting?.baseId === base.id;
+        const isBaseAirActive = isThisBaseTargeting && tacticalTargeting.type === 'BASE_AIRSTRIKE';
+        const isBaseFerryActive = isThisBaseTargeting && tacticalTargeting.type === 'BASE_FERRY';
+        const activeAirMode: AirstrikeMode = isBaseAirActive
+          ? tacticalTargeting.airstrikeMode
+          : preferredAirMode;
+
+        const baseAirInfo = getBaseAirGroupInfo(
+          base,
+          completedTechIds,
+          activeAirMode,
+          pf.customAircraftModels,
+          pf.activeCustomAircraftIds
+        );
+        const airUsedToday = base.lastAirstrikeDay === dayCount;
+        const hasAnyBombers = baseAirInfo.diveBombers + baseAirInfo.torpedoBombers > 0;
+        const hasEnoughAmmo = base.ammo >= BASE_AIRSTRIKE_AMMO_COST;
+        const hasEnoughFuel = base.fuel >= BASE_AIRSTRIKE_FUEL_COST;
+        const canBaseAirstrike =
+          base.airfieldLevel >= 1 &&
+          baseAirInfo.strikeBombers > 0 &&
+          hasEnoughAmmo &&
+          hasEnoughFuel &&
+          !airUsedToday;
+
+        const hangarEntries = Object.entries(base.aircraftStock ?? {})
+          .filter(([, cnt]) => cnt > 0)
+          .map(([mid, cnt]) => ({
+            mid,
+            cnt,
+            model: findAircraftModel(mid, pf.customAircraftModels),
+          }))
+          .filter((e) => Boolean(e.model) && e.model!.role !== 'SEAPLANE');
+
+        const activeFerryModelId =
+          hangarEntries.some((e) => e.mid === selectedFerryModelId)
+            ? selectedFerryModelId
+            : (hangarEntries[0]?.mid ?? '');
+        const activeFerryEntry = hangarEntries.find((e) => e.mid === activeFerryModelId);
+        const desiredFerryCount = activeFerryEntry
+          ? ferryAmountMode === 'TEN'
+            ? Math.min(10, activeFerryEntry.cnt)
+            : activeFerryEntry.cnt
+          : 0;
+        const canBaseFerry =
+          base.airfieldLevel >= 1 && Boolean(activeFerryEntry) && base.fuel >= 2;
+
+        const handleAirModeChange = (nextMode: AirstrikeMode) => {
+          setPreferredAirMode(nextMode);
+          if (isBaseAirActive) {
+            setTacticalAirstrikeMode(nextMode);
+          }
+        };
+
+        const handleFerryModelChange = (nextModelId: string) => {
+          setSelectedFerryModelId(nextModelId);
+          if (isBaseFerryActive) {
+            const entry = hangarEntries.find((e) => e.mid === nextModelId);
+            const cnt = entry
+              ? ferryAmountMode === 'TEN'
+                ? Math.min(10, entry.cnt)
+                : entry.cnt
+              : 0;
+            setBaseFerryParams(nextModelId, cnt);
+          }
+        };
+
+        const handleFerryAmountChange = (nextMode: 'TEN' | 'ALL') => {
+          setFerryAmountMode(nextMode);
+          if (isBaseFerryActive && activeFerryEntry) {
+            const cnt =
+              nextMode === 'TEN'
+                ? Math.min(10, activeFerryEntry.cnt)
+                : activeFerryEntry.cnt;
+            setBaseFerryParams(activeFerryEntry.mid, cnt);
+          }
+        };
+
+        const roleLabel = (role: string) =>
+          role === 'FIGHTER'
+            ? t('panels.hangar.roleFighter')
+            : role === 'DIVE_BOMBER'
+              ? t('panels.hangar.roleDive')
+              : t('panels.hangar.roleTorpedo');
+
+        return (
+          <div className="rounded border border-[#2d6a9f]/55 bg-[#f4f9fd] p-3 shadow-sm">
+            <div className="mb-2 flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-bold text-[#102136]">
+                <Plane className="h-4 w-4 text-[#0369a1]" />
+                {t('tactical.baseAirPanelTitle')}
+              </div>
+              <span className="rounded bg-[#dbeafe] px-1.5 py-0.5 text-[10px] font-semibold text-[#163a5c]">
+                {t('tactical.noDelegationBadge')}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={!canBaseAirstrike && !isBaseAirActive}
+                onClick={() =>
+                  isBaseAirActive
+                    ? cancelTacticalTargeting()
+                    : startBaseAirstrikeTargeting(base.id, activeAirMode)
+                }
+                className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  isBaseAirActive
+                    ? 'border-[#0ea5e9] bg-[#0369a1] text-white shadow-inner'
+                    : 'border-[#2d6a9f] bg-[#163a5c] text-[#bae6fd] hover:bg-[#1d4b75]'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <Crosshair className="h-3.5 w-3.5 shrink-0" />
+                  {isBaseAirActive
+                    ? t('tactical.baseAirstrikeActiveBtn')
+                    : t('tactical.baseAirstrikeBtn')}
+                </span>
+                <span className="mt-0.5 font-mono text-[10px] font-normal opacity-90">
+                  {base.airfieldLevel < 1
+                    ? t('tactical.noAirfield')
+                    : airUsedToday
+                      ? t('tactical.usedToday')
+                      : !hasAnyBombers
+                        ? t('tactical.noBaseBombers')
+                        : !hasEnoughAmmo
+                          ? t('tactical.noAmmo')
+                          : !hasEnoughFuel
+                            ? t('tactical.noFuel')
+                            : t('tactical.radiusKm', { km: baseAirInfo.radiusKm })}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canBaseFerry && !isBaseFerryActive}
+                onClick={() =>
+                  isBaseFerryActive
+                    ? cancelTacticalTargeting()
+                    : activeFerryEntry &&
+                      startBaseFerryTargeting(base.id, activeFerryEntry.mid, desiredFerryCount)
+                }
+                className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  isBaseFerryActive
+                    ? 'border-[#10b981] bg-[#047857] text-white shadow-inner'
+                    : 'border-[#2f7d57] bg-[#134e3a] text-[#a7f3d0] hover:bg-[#1a634a]'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <Navigation className="h-3.5 w-3.5 shrink-0" />
+                  {isBaseFerryActive
+                    ? t('tactical.baseFerryActiveBtn')
+                    : t('tactical.baseFerryBtn')}
+                </span>
+                <span className="mt-0.5 font-mono text-[10px] font-normal opacity-90">
+                  {base.airfieldLevel < 1
+                    ? t('tactical.noAirfield')
+                    : !activeFerryEntry
+                      ? t('tactical.noBasePlanes')
+                      : base.fuel < 2
+                        ? t('tactical.noFuel')
+                        : t('tactical.radiusKm', {
+                            km: activeFerryEntry.model!.combatRadiusKm,
+                          })}
+                </span>
+              </button>
+            </div>
+
+            {/* Airstrike Mode Selector */}
+            {hasAnyBombers && (
+              <div className="mt-2 rounded border border-[#2d6a9f]/30 bg-white/80 p-2 text-[10px] text-[#102136]">
+                <div className="mb-1 flex items-center justify-between font-bold text-[#163a5c]">
+                  <span>{t('tactical.baseAirRadiusTitle')}</span>
+                  <span className="font-mono text-[#0369a1]">
+                    {t('tactical.radiusKm', { km: baseAirInfo.radiusKm })}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      {
+                        id: 'ALL',
+                        label: t('tactical.airModeAll'),
+                        count: baseAirInfo.diveBombers + baseAirInfo.torpedoBombers,
+                      },
+                      {
+                        id: 'DIVE_BOMBER',
+                        label: t('tactical.airModeDive'),
+                        count: baseAirInfo.diveBombers,
+                      },
+                      {
+                        id: 'TORPEDO_BOMBER',
+                        label: t('tactical.airModeTorpedo'),
+                        count: baseAirInfo.torpedoBombers,
+                      },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={opt.count === 0}
+                      onClick={() => handleAirModeChange(opt.id)}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-40 ${
+                        activeAirMode === opt.id
+                          ? 'border-[#0369a1] bg-[#0369a1] text-white'
+                          : 'border-[#2d6a9f]/40 bg-white text-[#163a5c] hover:bg-[#dbeafe]'
+                      }`}
+                    >
+                      {opt.label} ({opt.count})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Map Ferry Aircraft Selector */}
+            {hangarEntries.length > 0 && (
+              <div className="mt-2 rounded border border-[#10b981]/35 bg-[#ecfdf5] p-2 text-[10px] text-[#064e3b]">
+                <div className="mb-1 flex items-center justify-between font-bold">
+                  <span>{t('tactical.baseFerrySelectTitle')}</span>
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleFerryAmountChange('TEN')}
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                        ferryAmountMode === 'TEN'
+                          ? 'bg-[#047857] text-white'
+                          : 'bg-white text-[#065f46] border border-[#10b981]/40'
+                      }`}
+                    >
+                      {t('panels.hangar.ferryTenBtn')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleFerryAmountChange('ALL')}
+                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                        ferryAmountMode === 'ALL'
+                          ? 'bg-[#047857] text-white'
+                          : 'bg-white text-[#065f46] border border-[#10b981]/40'
+                      }`}
+                    >
+                      {t('panels.hangar.ferryAllBtn')}
+                    </button>
+                  </div>
+                </div>
+                <select
+                  value={activeFerryModelId}
+                  onChange={(e) => handleFerryModelChange(e.target.value)}
+                  className="w-full rounded border border-[#10b981]/50 bg-white px-2 py-1 text-[10px] text-[#102136]"
+                >
+                  {hangarEntries.map((e) => (
+                    <option key={e.mid} value={e.mid}>
+                      [{roleLabel(e.model!.role)}]{' '}
+                      {isEn ? e.model!.englishName : e.model!.name} ({e.cnt}) ·{' '}
+                      {e.model!.combatRadiusKm}km
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Base Production & Shipyard (Ships, Aircraft, Ammo/Fuel, Army Regiments) */}
       {isFriendly && <BaseProductionPanel key={base.id} base={base} />}
 
@@ -581,6 +877,101 @@ const BasePanel: React.FC = () => {
                 </span>
               </button>
             ))}
+          </div>
+        )}
+      </div>
+      )}
+
+      {/* Unassigned / Reserve Ships at Naval Base */}
+      {base.portLevel > 0 && (
+      <div className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="font-bold text-[#102136]">
+            {t('panels.base.reserveShips', { count: reserveShips.length })}
+          </span>
+        </div>
+        {reserveShips.length === 0 ? (
+          <div className="text-[11px] text-[#6b5a42]">{t('panels.base.noReserveShips')}</div>
+        ) : (
+          <div className="space-y-1.5">
+            {reserveShips.map((sh) => {
+              const hpPct = Math.round((sh.hp / sh.maxHp) * 100);
+              const planes =
+                sh.airWing.fighters + sh.airWing.diveBombers + sh.airWing.torpedoBombers;
+              return (
+                <div
+                  key={sh.id}
+                  className="rounded border border-[#8c6d3f]/35 bg-[#fffaf0] px-2.5 py-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-[#102136] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#f3d286]">
+                        {sh.shipClass}
+                      </span>
+                      <span className="font-bold text-[#102136]">{getShipName(sh)}</span>
+                      <span className="font-mono text-[10px] text-[#5e4d36]">{hpPct}%</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {isFriendly && sh.hp < sh.maxHp && sh.status === 'ACTIVE' && (
+                        <button
+                          onClick={() => repairShip(sh.id)}
+                          className="navy-btn rounded px-2 py-0.5 text-[10px]"
+                        >
+                          {t('panels.fleet.repairBtn')}
+                        </button>
+                      )}
+                      {isFriendly && sh.status === 'ACTIVE' && friendlyDockedFleets.length > 0 && (
+                        <select
+                          defaultValue=""
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              transferShipToFleet(sh.id, e.target.value);
+                              e.target.value = '';
+                            }
+                          }}
+                          className="rounded border border-[#8c6d3f]/60 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#102136]"
+                        >
+                          <option value="">{t('panels.base.assignToFleetPlaceholder')}</option>
+                          {friendlyDockedFleets.map((fl) => (
+                            <option key={fl.id} value={fl.id}>
+                              {getFleetName(fl)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                  {(sh.airWing.maxCapacity > 0 || (sh.airWing.maxSeaplanes ?? 0) > 0 || sh.status === 'REPAIRING') && (
+                    <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px]">
+                      {sh.airWing.maxCapacity > 0 && (
+                        <span className="text-[#2c4f73]">
+                          {t('panels.fleet.airWingStat', {
+                            total: planes,
+                            max: sh.airWing.maxCapacity,
+                            f: sh.airWing.fighters,
+                            db: sh.airWing.diveBombers,
+                            tb: sh.airWing.torpedoBombers,
+                          })}
+                        </span>
+                      )}
+                      {(sh.airWing.maxSeaplanes ?? 0) > 0 && (
+                        <span className="text-[#2c5e3f]">
+                          {t('panels.fleet.seaplaneStat', {
+                            total: sh.airWing.seaplanes ?? 0,
+                            max: sh.airWing.maxSeaplanes ?? 0,
+                          })}
+                        </span>
+                      )}
+                      {sh.status === 'REPAIRING' && (
+                        <span className="font-bold text-[#b82936]">
+                          {t('panels.fleet.repairingStatus', { days: sh.daysRemaining })}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -727,6 +1118,7 @@ const FleetPanel: React.FC = () => {
   const divisions = useGameStore((s) => s.divisions);
   const assignAdmiral = useGameStore((s) => s.assignAdmiral);
   const repairShip = useGameStore((s) => s.repairShip);
+  const disbandFleet = useGameStore((s) => s.disbandFleet);
   const transferShipToFleet = useGameStore((s) => s.transferShipToFleet);
 
   const fleet = selectedFleetId ? fleets[selectedFleetId] : null;
@@ -751,8 +1143,9 @@ const FleetPanel: React.FC = () => {
   if (!fleet) return <FleetListView />;
 
   const isFriendly = fleet.faction === playerFaction;
+  const isAtOwnPort = Boolean(fleet.baseId && bases[fleet.baseId]?.faction === playerFaction);
   const fleetShips = fleet.shipIds.map((id) => ships[id]).filter(Boolean);
-  const unassignedShipsAtBase = fleet.baseId
+  const unassignedShipsAtBase = isAtOwnPort && fleet.baseId
     ? Object.values(ships).filter(
         (s) =>
           s.faction === playerFaction &&
@@ -811,6 +1204,18 @@ const FleetPanel: React.FC = () => {
             </span>
           )}
         </div>
+
+        {isFriendly && isAtOwnPort && (
+          <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-[#8c6d3f]/30 pt-2">
+            <span className="text-[10px] text-[#6b5a42]">{t('panels.fleet.disbandHint')}</span>
+            <button
+              onClick={() => disbandFleet(fleet.id)}
+              className="shrink-0 rounded border border-[#b82936]/60 bg-[#fdf2f2] px-2.5 py-1 text-[11px] font-bold text-[#9e1f2b] transition-colors hover:bg-[#f9e1e1]"
+            >
+              {t('panels.fleet.disbandBtn')}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Direct Tactical Actions (Bombard / Air Strike — no delegation required) */}
@@ -1535,14 +1940,24 @@ const FleetPanel: React.FC = () => {
                   <span className="font-bold text-[#102136]">{getShipName(sh)}</span>
                   <span className="text-[10px] text-[#6b5a42]">{getShipClassName(sh)}</span>
                 </div>
-                {isFriendly && fleet.baseId && sh.hp < sh.maxHp && sh.status === 'ACTIVE' && (
-                  <button
-                    onClick={() => repairShip(sh.id)}
-                    className="navy-btn rounded px-2 py-0.5 text-[10px]"
-                  >
-                    {t('panels.fleet.repairBtn')}
-                  </button>
-                )}
+                <div className="flex items-center gap-1">
+                  {isFriendly && fleet.baseId && sh.hp < sh.maxHp && sh.status === 'ACTIVE' && (
+                    <button
+                      onClick={() => repairShip(sh.id)}
+                      className="navy-btn rounded px-2 py-0.5 text-[10px]"
+                    >
+                      {t('panels.fleet.repairBtn')}
+                    </button>
+                  )}
+                  {isFriendly && isAtOwnPort && sh.status === 'ACTIVE' && (
+                    <button
+                      onClick={() => transferShipToFleet(sh.id, null)}
+                      className="rounded border border-[#8c6d3f]/60 bg-[#faf3e3] px-2 py-0.5 text-[10px] font-bold text-[#5e4d36] hover:bg-[#efe4cc]"
+                    >
+                      {t('panels.fleet.moveToReserveBtn')}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="mt-1.5 grid grid-cols-3 gap-2 font-mono text-[10px] text-[#453a2c]">

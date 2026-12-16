@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ChevronRight,
   Navigation,
+  Plane,
   Plus,
   Shield,
   Truck,
@@ -10,9 +11,12 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { getBaseTransportInfo } from '../../data/aircraft';
 import { ALL_REGIMENT_TYPES, REGIMENT_SPECS } from '../../data/regiments';
+import { estimateAirliftRisk } from '../../engine/airTransport';
 import { getDivisionStats, MAX_REGIMENTS_PER_DIVISION } from '../../engine/army';
 import { findLandRoute, LAND_LINES } from '../../engine/landTransport';
+import { getDistance } from '../../engine/pathfinding';
 import { getBaseName } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 import { isHostile, RegimentType } from '../../types/game';
@@ -37,6 +41,7 @@ export const ArmyDivisionsPanel: React.FC = () => {
     assignRegimentToDivision,
     dispatchDivision,
     setDivisionStandingOrder,
+    launchAirborneOperation,
   } = state;
 
   const pf = factions[playerFaction];
@@ -47,6 +52,9 @@ export const ArmyDivisionsPanel: React.FC = () => {
   const [buildBaseId, setBuildBaseId] = useState(friendlyBases[0]?.id ?? '');
   const [newDivName, setNewDivName] = useState('');
   const [dispatchTargets, setDispatchTargets] = useState<Record<string, string>>({});
+  const [airborneTargets, setAirborneTargets] = useState<Record<string, string>>({});
+  const [airborneEscort, setAirborneEscort] = useState(0);
+  const [airborneMsg, setAirborneMsg] = useState<string | null>(null);
   const [expandedOrderDivId, setExpandedOrderDivId] = useState<string | null>(null);
 
   const activeBuildBase =
@@ -99,6 +107,51 @@ export const ArmyDivisionsPanel: React.FC = () => {
         ? dispatchTargets[div.id]
         : reachableTargets[0]?.id ?? '';
 
+    const originBase = div.baseId ? bases[div.baseId] : null;
+    const originTransportInfo =
+      originBase && stats.isAirborneCapable
+        ? getBaseTransportInfo(originBase, pf.customAircraftModels)
+        : null;
+    const airborneReachableBases =
+      isFriendly &&
+      originBase &&
+      originBase.airfieldLevel >= 1 &&
+      stats.isAirborneCapable &&
+      originTransportInfo &&
+      originTransportInfo.totalTransports > 0
+        ? Object.values(bases)
+            .filter((b) => {
+              if (b.id === originBase.id) return false;
+              const eligibleFaction =
+                b.faction === playerFaction || isHostile(b.faction, playerFaction, scenarioId);
+              if (!eligibleFaction) return false;
+              const dist = getDistance(originBase.x, originBase.y, b.x, b.y);
+              const inRange = getBaseTransportInfo(originBase, pf.customAircraftModels, dist);
+              return inRange.totalTransports >= stats.requiredTransportsForAirdrop;
+            })
+            .sort(
+              (a, b) =>
+                getDistance(originBase.x, originBase.y, a.x, a.y) -
+                getDistance(originBase.x, originBase.y, b.x, b.y)
+            )
+        : [];
+    const selectedAirborneTargetId =
+      airborneTargets[div.id] &&
+      airborneReachableBases.some((b) => b.id === airborneTargets[div.id])
+        ? airborneTargets[div.id]
+        : (airborneReachableBases[0]?.id ?? '');
+    const selectedAirborneTarget = selectedAirborneTargetId
+      ? bases[selectedAirborneTargetId]
+      : null;
+    const airborneIsHostile = Boolean(
+      selectedAirborneTarget &&
+        isHostile(selectedAirborneTarget.faction, playerFaction, scenarioId)
+    );
+    const airborneRisk =
+      originBase && selectedAirborneTarget
+        ? estimateAirliftRisk(state, originBase, selectedAirborneTarget, airborneEscort, airborneIsHostile)
+        : null;
+
     const isOrderExpanded = expandedOrderDivId === div.id || Boolean(div.standingOrder?.enabled);
 
     return (
@@ -119,6 +172,11 @@ export const ArmyDivisionsPanel: React.FC = () => {
             >
               <Shield className="h-4 w-4 text-[#3a6b4c]" />
               {div.name}
+              {stats.isAirborneCapable && (
+                <span className="rounded bg-[#0284c7]/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0369a1]">
+                  {t('airlift.airborneBadge')}
+                </span>
+              )}
             </h3>
             <span className="rounded bg-[#3a6b4c]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#2b5239]">
               {div.baseId && bases[div.baseId]
@@ -207,6 +265,132 @@ export const ArmyDivisionsPanel: React.FC = () => {
                 <Navigation className="h-3 w-3" />
                 {t('army.dispatchBtn')}
               </button>
+            </div>
+          )}
+
+          {/* Airborne Deployment / Assault for pure-Paratrooper divisions */}
+          {isFriendly && div.baseId && stats.isAirborneCapable && originBase && (
+            <div className="mt-2.5 space-y-1.5 rounded border border-[#0284c7]/40 bg-[#f0f9ff] p-2 text-[10px]">
+              <div className="flex items-center justify-between font-bold text-[#0c4a6e]">
+                <span className="flex items-center gap-1">
+                  <Plane className="h-3.5 w-3.5 text-[#0284c7]" />
+                  {t('airlift.airbornePanelTitle')}
+                </span>
+                <span className="font-mono text-[9px]">
+                  {t('airlift.airborneReqTransports', {
+                    have: originTransportInfo?.totalTransports ?? 0,
+                    need: stats.requiredTransportsForAirdrop,
+                  })}
+                </span>
+              </div>
+
+              {originBase.airfieldLevel < 1 ? (
+                <div className="text-[9px] text-[#8c1925]">{t('airlift.airborneNeedAirfield')}</div>
+              ) : airborneReachableBases.length === 0 ? (
+                <div className="text-[9px] text-[#475569]">
+                  {t('airlift.airborneNeedTransports', {
+                    need: stats.requiredTransportsForAirdrop,
+                  })}
+                </div>
+              ) : (
+                <>
+                  <select
+                    value={selectedAirborneTargetId}
+                    onChange={(e) => {
+                      setAirborneTargets((prev) => ({ ...prev, [div.id]: e.target.value }));
+                      setAirborneMsg(null);
+                    }}
+                    className="w-full rounded border border-[#0284c7]/50 bg-white px-1.5 py-1 text-[10px]"
+                  >
+                    {airborneReachableBases.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {isHostile(b.faction, playerFaction, scenarioId)
+                          ? `[⚔ ${t('airlift.airborneAssaultTag')}] `
+                          : `[✈ ${t('airlift.airborneDeployTag')}] `}
+                        {getBaseName(b)}
+                      </option>
+                    ))}
+                  </select>
+
+                  {originBase.landFighters > 0 && (
+                    <div className="flex items-center justify-between text-[9px] text-[#334155]">
+                      <span>{t('airlift.escortLabel', { max: originBase.landFighters })}</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={originBase.landFighters}
+                        value={Math.min(airborneEscort, originBase.landFighters)}
+                        onChange={(e) =>
+                          setAirborneEscort(
+                            Math.max(0, Math.min(originBase.landFighters, Number(e.target.value) || 0))
+                          )
+                        }
+                        className="w-14 rounded border border-[#0284c7]/40 bg-white px-1.5 py-0.5 text-right font-mono text-[10px]"
+                      />
+                    </div>
+                  )}
+
+                  {airborneRisk && (
+                    <div className="flex items-center justify-between font-mono text-[9px] text-[#334155]">
+                      <span>
+                        {airborneIsHostile
+                          ? t('airlift.airborneAssaultHint')
+                          : t('airlift.airborneDeployHint')}
+                      </span>
+                      <span
+                        className={
+                          airborneRisk.riskPct >= 20 ? 'font-bold text-[#b91c1c]' : 'text-[#0369a1]'
+                        }
+                      >
+                        {t('airlift.riskLabel', { pct: airborneRisk.riskPct })}
+                      </span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={!selectedAirborneTarget}
+                    onClick={() => {
+                      if (!selectedAirborneTarget) return;
+                      const res = launchAirborneOperation(
+                        div.id,
+                        selectedAirborneTarget.id,
+                        Math.min(airborneEscort, originBase.landFighters)
+                      );
+                      if (res.ok) {
+                        setAirborneMsg(
+                          res.mode === 'DEPLOY'
+                            ? t('airlift.deploySuccess', {
+                                target: getBaseName(selectedAirborneTarget),
+                              })
+                            : res.captured
+                              ? t('airlift.assaultSuccess', {
+                                  target: getBaseName(selectedAirborneTarget),
+                                })
+                              : t('airlift.assaultFailed', {
+                                  target: getBaseName(selectedAirborneTarget),
+                                })
+                        );
+                      }
+                    }}
+                    className={`w-full rounded px-2 py-1 text-[10px] font-bold text-white ${
+                      airborneIsHostile
+                        ? 'bg-[#b82936] hover:bg-[#9e1f2b]'
+                        : 'bg-[#0369a1] hover:bg-[#075985]'
+                    }`}
+                  >
+                    {airborneIsHostile
+                      ? t('airlift.launchAssaultBtn')
+                      : t('airlift.launchDeployBtn')}
+                  </button>
+                </>
+              )}
+
+              {airborneMsg && (
+                <div className="rounded bg-[#e0f2fe] px-2 py-1 text-[9px] font-semibold text-[#0c4a6e]">
+                  {airborneMsg}
+                </div>
+              )}
             </div>
           )}
 

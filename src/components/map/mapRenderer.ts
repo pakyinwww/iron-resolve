@@ -4,9 +4,11 @@ import {
 } from '../../data/landmasses';
 import { createChart } from './coastTiles';
 import { chartTerrain } from './chartTerrain';
+import { getAircraftStockTotal, getBaseMaxAircraft } from '../../data/aircraft';
 import { getBaseName } from '../../i18n/helpers';
 import { getDistance, getWrappedDeltaX } from '../../engine/pathfinding';
 import {
+  AirBridge,
   Base,
   FACTION_META,
   Faction,
@@ -1069,7 +1071,7 @@ export function drawFleets(
  */
 export function drawTacticalRangeOverlay(
   ctx: CanvasRenderingContext2D,
-  fleet: Fleet,
+  origin: { x: number; y: number; faction: Faction; id?: string },
   type: TacticalOrderType,
   radiusPx: number,
   rangeLabel: string,
@@ -1083,19 +1085,34 @@ export function drawTacticalRangeOverlay(
 
   const isShell = type === 'SHELL';
   const isShoreBombard = type === 'SHORE_BOMBARD';
+  const isFerry = type === 'BASE_FERRY';
   const isGunnery = isShell || isShoreBombard;
-  const ringColor = isShoreBombard ? '#f97316' : isShell ? '#f59e0b' : '#38bdf8';
-  const accentColor = isShoreBombard ? '#ef4444' : isShell ? '#fbbf24' : '#7dd3fc';
-  const fillTint = isShoreBombard
-    ? 'rgba(249, 115, 22, 0.08)'
-    : isShell
-      ? 'rgba(245, 158, 11, 0.07)'
-      : 'rgba(56, 189, 248, 0.08)';
+  const ringColor = isFerry
+    ? '#10b981'
+    : isShoreBombard
+      ? '#f97316'
+      : isShell
+        ? '#f59e0b'
+        : '#38bdf8';
+  const accentColor = isFerry
+    ? '#6ee7b7'
+    : isShoreBombard
+      ? '#ef4444'
+      : isShell
+        ? '#fbbf24'
+        : '#7dd3fc';
+  const fillTint = isFerry
+    ? 'rgba(16, 185, 129, 0.08)'
+    : isShoreBombard
+      ? 'rgba(249, 115, 22, 0.08)'
+      : isShell
+        ? 'rgba(245, 158, 11, 0.07)'
+        : 'rgba(56, 189, 248, 0.08)';
 
   // Compute circle centers (handling horizontal wraparound near map edges)
-  const centers: Array<[number, number]> = [[fleet.x, fleet.y]];
-  if (fleet.x - radiusPx < 0) centers.push([fleet.x + WORLD_MAP_W, fleet.y]);
-  if (fleet.x + radiusPx > WORLD_MAP_W) centers.push([fleet.x - WORLD_MAP_W, fleet.y]);
+  const centers: Array<[number, number]> = [[origin.x, origin.y]];
+  if (origin.x - radiusPx < 0) centers.push([origin.x + WORLD_MAP_W, origin.y]);
+  if (origin.x + radiusPx > WORLD_MAP_W) centers.push([origin.x - WORLD_MAP_W, origin.y]);
 
   ctx.save();
 
@@ -1118,7 +1135,11 @@ export function drawTacticalRangeOverlay(
     ctx.fill();
 
     // Inner range ring (50% radius reference)
-    ctx.strokeStyle = isGunnery ? 'rgba(245, 158, 11, 0.24)' : 'rgba(56, 189, 248, 0.24)';
+    ctx.strokeStyle = isFerry
+      ? 'rgba(16, 185, 129, 0.24)'
+      : isGunnery
+        ? 'rgba(245, 158, 11, 0.24)'
+        : 'rgba(56, 189, 248, 0.24)';
     ctx.lineWidth = 1 * scale;
     ctx.setLineDash([4 * scale, 6 * scale]);
     ctx.beginPath();
@@ -1129,11 +1150,13 @@ export function drawTacticalRangeOverlay(
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(timeSec * (isGunnery ? 0.12 : 0.18));
-    ctx.strokeStyle = isShoreBombard
-      ? 'rgba(239, 68, 68, 0.7)'
-      : isShell
-        ? 'rgba(245, 158, 11, 0.65)'
-        : 'rgba(125, 211, 252, 0.62)';
+    ctx.strokeStyle = isFerry
+      ? 'rgba(110, 231, 183, 0.65)'
+      : isShoreBombard
+        ? 'rgba(239, 68, 68, 0.7)'
+        : isShell
+          ? 'rgba(245, 158, 11, 0.65)'
+          : 'rgba(125, 211, 252, 0.62)';
     ctx.lineWidth = 1.4 * scale;
     ctx.setLineDash([8 * scale, 6 * scale]);
     ctx.beginPath();
@@ -1167,14 +1190,14 @@ export function drawTacticalRangeOverlay(
     ctx.restore();
   }
 
-  // 3. Highlight in-range hostile bases and fleets with pulsing target reticles
+  // 3. Highlight in-range targets with pulsing reticles
   const pulse = 1 + Math.sin(timeSec * 6) * 0.14;
-  const drawReticle = (tx: number, ty: number, r: number) => {
+  const drawReticle = (tx: number, ty: number, r: number, reticleColor = '#ff4d4f') => {
     ctx.save();
     ctx.translate(tx, ty);
-    ctx.strokeStyle = '#ff4d4f';
+    ctx.strokeStyle = reticleColor;
     ctx.lineWidth = 2.2 * scale;
-    ctx.shadowColor = '#ff4d4f';
+    ctx.shadowColor = reticleColor;
     ctx.shadowBlur = 8;
     ctx.beginPath();
     ctx.arc(0, 0, r * pulse, 0, Math.PI * 2);
@@ -1196,17 +1219,27 @@ export function drawTacticalRangeOverlay(
     ctx.restore();
   };
 
-  if (type === 'SHORE_BOMBARD' || type === 'AIRSTRIKE') {
+  if (isFerry) {
     for (const base of Object.values(bases)) {
-      if (!isHostile(fleet.faction, base.faction, scenarioId)) continue;
+      if (base.id === origin.id) continue;
+      if (base.faction !== origin.faction || base.airfieldLevel < 1) continue;
+      const room = Math.max(0, getBaseMaxAircraft(base) - getAircraftStockTotal(base.aircraftStock));
+      if (room <= 0) continue;
+      if (getDistance(origin.x, origin.y, base.x, base.y) <= radiusPx) {
+        drawReticle(base.x, base.y, 17 * scale, '#10b981');
+      }
+    }
+  } else if (type === 'SHORE_BOMBARD' || type === 'AIRSTRIKE' || type === 'BASE_AIRSTRIKE') {
+    for (const base of Object.values(bases)) {
+      if (!isHostile(origin.faction, base.faction, scenarioId)) continue;
       if (type === 'SHORE_BOMBARD' && base.portLevel <= 0) continue;
-      if (getDistance(fleet.x, fleet.y, base.x, base.y) <= radiusPx) {
+      if (getDistance(origin.x, origin.y, base.x, base.y) <= radiusPx) {
         drawReticle(base.x, base.y, 17 * scale);
       }
     }
   }
 
-  if (type === 'SHELL' || type === 'AIRSTRIKE') {
+  if (type === 'SHELL' || type === 'AIRSTRIKE' || type === 'BASE_AIRSTRIKE') {
     const dockedOffsets: Record<string, number> = {};
     for (const other of Object.values(fleets)) {
       if (other.shipIds.length === 0) continue;
@@ -1218,8 +1251,8 @@ export function drawTacticalRangeOverlay(
         ox += (20 + count * 18) * scale;
         oy -= 16 * scale;
       }
-      if (!isHostile(fleet.faction, other.faction, scenarioId)) continue;
-      if (getDistance(fleet.x, fleet.y, other.x, other.y) <= radiusPx) {
+      if (!isHostile(origin.faction, other.faction, scenarioId)) continue;
+      if (getDistance(origin.x, origin.y, other.x, other.y) <= radiusPx) {
         drawReticle(ox, oy, 16 * scale);
       }
     }
@@ -1233,8 +1266,8 @@ export function drawTacticalRangeOverlay(
     const padX = 10 * scale;
     const pillW = textW + padX * 2;
     const pillH = 22 * scale;
-    const pillX = fleet.x - pillW / 2;
-    const pillY = Math.max(20, fleet.y - radiusPx - pillH - 8 * scale);
+    const pillX = origin.x - pillW / 2;
+    const pillY = Math.max(20, origin.y - radiusPx - pillH - 8 * scale);
 
     ctx.fillStyle = 'rgba(10, 22, 36, 0.92)';
     traceRoundedRect(ctx, pillX, pillY, pillW, pillH, 5 * scale);
@@ -1244,10 +1277,16 @@ export function drawTacticalRangeOverlay(
     traceRoundedRect(ctx, pillX, pillY, pillW, pillH, 5 * scale);
     ctx.stroke();
 
-    ctx.fillStyle = isShoreBombard ? '#fecaca' : isShell ? '#fde68a' : '#bae6fd';
+    ctx.fillStyle = isFerry
+      ? '#a7f3d0'
+      : isShoreBombard
+        ? '#fecaca'
+        : isShell
+          ? '#fde68a'
+          : '#bae6fd';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(rangeLabel, fleet.x, pillY + pillH / 2 + 0.5 * scale);
+    ctx.fillText(rangeLabel, origin.x, pillY + pillH / 2 + 0.5 * scale);
     ctx.restore();
   }
 
@@ -1270,7 +1309,20 @@ export function drawStrikeEffect(
   const progress = elapsed / duration;
   const alpha = progress < 0.75 ? 1 : 1 - (progress - 0.75) / 0.25;
   const isGunnery = effect.type === 'SHELL' || effect.type === 'SHORE_BOMBARD';
-  const color = effect.type === 'SHORE_BOMBARD' ? '#ef4444' : isGunnery ? '#f97316' : '#38bdf8';
+  const isFerry = effect.type === 'BASE_FERRY';
+  const isAirlift = effect.type === 'BASE_AIRLIFT';
+  const isAirborne = effect.type === 'AIRBORNE_ASSAULT';
+  const color = isFerry
+    ? '#10b981'
+    : isAirlift
+      ? '#0ea5e9'
+      : isAirborne
+        ? '#f43f5e'
+        : effect.type === 'SHORE_BOMBARD'
+          ? '#ef4444'
+          : isGunnery
+            ? '#f97316'
+            : '#38bdf8';
 
   const dx = getWrappedDeltaX(effect.fromX, effect.toX);
   const endX = effect.fromX + dx;
@@ -1291,9 +1343,9 @@ export function drawStrikeEffect(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Expanding impact shockwave rings
+  // Expanding impact / arrival shockwave rings
   const shockR = (8 + Math.min(1, progress * 2.2) * 28) * scale;
-  ctx.strokeStyle = isGunnery ? '#fbbf24' : '#7dd3fc';
+  ctx.strokeStyle = isFerry ? '#6ee7b7' : isGunnery ? '#fbbf24' : '#7dd3fc';
   ctx.lineWidth = 2.4 * scale;
   ctx.beginPath();
   ctx.arc(effect.toX, effect.toY, shockR, 0, Math.PI * 2);
@@ -1301,9 +1353,11 @@ export function drawStrikeEffect(
 
   if (progress < 0.45) {
     const flashAlpha = 1 - progress / 0.45;
-    ctx.fillStyle = isGunnery
-      ? `rgba(255, 196, 61, ${flashAlpha * 0.75})`
-      : `rgba(125, 211, 252, ${flashAlpha * 0.75})`;
+    ctx.fillStyle = isFerry
+      ? `rgba(110, 231, 183, ${flashAlpha * 0.65})`
+      : isGunnery
+        ? `rgba(255, 196, 61, ${flashAlpha * 0.75})`
+        : `rgba(125, 211, 252, ${flashAlpha * 0.75})`;
     ctx.beginPath();
     ctx.arc(effect.toX, effect.toY, 16 * scale * (1 - progress), 0, Math.PI * 2);
     ctx.fill();
@@ -1328,5 +1382,54 @@ export function drawStrikeEffect(
   ctx.textBaseline = 'middle';
   ctx.fillText(effect.label, effect.toX, floatY + 0.5 * scale);
 
+  ctx.restore();
+}
+
+/**
+ * Draws active automated Air Bridge supply routes as animated sky-blue curved arcs.
+ */
+export function drawAirBridges(
+  ctx: CanvasRenderingContext2D,
+  airBridges: AirBridge[] | undefined,
+  bases: Record<string, Base>,
+  playerFaction: Faction,
+  timeSec: number,
+  scale = 1
+): void {
+  if (!airBridges || airBridges.length === 0) return;
+
+  ctx.save();
+  for (const ab of airBridges) {
+    if (!ab.enabled || ab.faction !== playerFaction) continue;
+    const from = bases[ab.fromBaseId];
+    const to = bases[ab.toBaseId];
+    if (!from || !to) continue;
+
+    const dx = getWrappedDeltaX(from.x, to.x);
+    const endX = from.x + dx;
+    const endY = to.y;
+    const midX = (from.x + endX) / 2;
+    const midY = (from.y + endY) / 2 - Math.min(60, Math.hypot(dx, endY - from.y) * 0.22);
+
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+    ctx.lineWidth = 1.8 * scale;
+    ctx.setLineDash([7 * scale, 5 * scale]);
+    ctx.lineDashOffset = -timeSec * 18 * scale;
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.quadraticCurveTo(midX, midY, endX, endY);
+    ctx.stroke();
+
+    // Animated transport dot traveling along the quadratic Bezier curve
+    const t = (timeSec * 0.28) % 1;
+    const inv = 1 - t;
+    const px = inv * inv * from.x + 2 * inv * t * midX + t * t * endX;
+    const py = inv * inv * from.y + 2 * inv * t * midY + t * t * endY;
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(px, py, 2.8 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
