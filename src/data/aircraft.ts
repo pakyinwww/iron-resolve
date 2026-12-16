@@ -9,13 +9,16 @@ import {
   Fleet,
   Ship,
 } from '../types/game';
+import { kmToMapPx } from './landmasses';
 
 /**
  * Historical WWII carrier aircraft catalog with combat radii (km & map px).
  * Newer generations unlock via Aviation tech (air_1, air_2, air_3),
  * visibly expanding the fleet's airstrike operational circle on the chart.
+ * `combatRadiusPx` is derived from `combatRadiusKm` via `kmToMapPx` so that
+ * on-map circles strictly match the 2800x1100 world chart scale (~14.5 km/px).
  */
-export const AIRCRAFT_MODELS: AircraftModel[] = [
+const RAW_AIRCRAFT_MODELS: AircraftModel[] = [
   // ================= IJN =================
   {
     id: 'ijn_a6m2',
@@ -1163,6 +1166,11 @@ export const AIRCRAFT_MODELS: AircraftModel[] = [
     cargoCapacity: 42,
   },
 ];
+
+export const AIRCRAFT_MODELS: AircraftModel[] = RAW_AIRCRAFT_MODELS.map((m) => ({
+  ...m,
+  combatRadiusPx: kmToMapPx(m.combatRadiusKm),
+}));
 
 /**
  * Returns the latest unlocked (or player-adopted custom) aircraft model for a faction & role.

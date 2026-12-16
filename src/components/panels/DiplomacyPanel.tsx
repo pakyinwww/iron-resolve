@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Globe, Handshake, Shield, Swords } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getBaseName, getFactionName } from '../../i18n/helpers';
@@ -15,13 +15,17 @@ export const DiplomacyPanel: React.FC = () => {
   const { t } = useTranslation();
   const playerFaction = useGameStore((s) => s.playerFaction);
   const scenarioId = useGameStore((s) => s.scenarioId);
+  const diplomacyMode = useGameStore((s) => s.diplomacyMode ?? 'HISTORICAL');
+  const warPairs = useGameStore((s) => s.warPairs);
   const bases = useGameStore((s) => s.bases);
   const ships = useGameStore((s) => s.ships);
   const divisions = useGameStore((s) => s.divisions);
   const selectBase = useGameStore((s) => s.selectBase);
+  const declareWar = useGameStore((s) => s.declareWar);
+  const [confirmTarget, setConfirmTarget] = useState<Faction | null>(null);
 
   const playerAlliance = getAlliance(playerFaction);
-  const neutralityPactActive = isNeutral('IJN', 'USSR', scenarioId);
+  const neutralityPactActive = isNeutral('IJN', 'USSR', scenarioId, warPairs);
 
   const getFactionStats = (faction: Faction) => {
     const ownedBases = Object.values(bases).filter((b) => b.faction === faction);
@@ -50,7 +54,7 @@ export const DiplomacyPanel: React.FC = () => {
   const otherFactions = ALL_FACTIONS.filter((f) => f !== playerFaction).sort((a, b) => {
     const rank = (f: Faction) => {
       if (getAlliance(f) === playerAlliance) return 0;
-      if (isNeutral(playerFaction, f, scenarioId)) return 1;
+      if (isNeutral(playerFaction, f, scenarioId, warPairs)) return 1;
       return 2;
     };
     return rank(a) - rank(b);
@@ -65,14 +69,21 @@ export const DiplomacyPanel: React.FC = () => {
             <Globe className="h-4 w-4 text-[#8c6d3f]" />
             {t('panels.diplomacy.yourGovernment')}
           </span>
-          <span
-            className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
-            style={{ backgroundColor: myMeta.badgeBg }}
-          >
-            {playerAlliance === 'AXIS'
-              ? t('panels.diplomacy.allianceAxis')
-              : t('panels.diplomacy.allianceAllies')}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded border border-[#8c6d3f]/50 bg-[#f3e6c8] px-1.5 py-0.5 text-[10px] font-bold text-[#4a3e2e]">
+              {diplomacyMode === 'HISTORICAL'
+                ? t('panels.diplomacy.modeHistorical')
+                : t('panels.diplomacy.modeAhistorical')}
+            </span>
+            <span
+              className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
+              style={{ backgroundColor: myMeta.badgeBg }}
+            >
+              {playerAlliance === 'AXIS'
+                ? t('panels.diplomacy.allianceAxis')
+                : t('panels.diplomacy.allianceAllies')}
+            </span>
+          </div>
         </div>
 
         <div className="text-sm font-bold text-[#102136]">{getFactionName(playerFaction)}</div>
@@ -116,7 +127,10 @@ export const DiplomacyPanel: React.FC = () => {
             const meta = FACTION_META[faction];
             const stats = getFactionStats(faction);
             const allied = getAlliance(faction) === playerAlliance;
-            const neutral = isNeutral(playerFaction, faction, scenarioId);
+            const neutral = isNeutral(playerFaction, faction, scenarioId, warPairs);
+            const isSovietJapanesePair =
+              (playerFaction === 'IJN' && faction === 'USSR') ||
+              (playerFaction === 'USSR' && faction === 'IJN');
 
             const statusBadge = allied
               ? {
@@ -129,7 +143,9 @@ export const DiplomacyPanel: React.FC = () => {
               ? {
                   label: t('panels.diplomacy.statusNeutral'),
                   cls: 'bg-[#b58900] text-white',
-                  note: t('panels.diplomacy.noteNeutral'),
+                  note: isSovietJapanesePair
+                    ? t('panels.diplomacy.noteNeutral')
+                    : t('panels.diplomacy.noteNeutralGeneral'),
                   Icon: Handshake,
                 }
               : {
@@ -197,6 +213,42 @@ export const DiplomacyPanel: React.FC = () => {
                 <p className="mt-1.5 text-[10px] leading-relaxed text-[#4a3e2e]">
                   {statusBadge.note}
                 </p>
+
+                {neutral && (
+                  <div className="mt-2 flex items-center justify-end gap-1.5">
+                    {confirmTarget === faction ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            declareWar(faction);
+                            setConfirmTarget(null);
+                          }}
+                          className="flex items-center gap-1 rounded bg-[#b82936] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#991f2a]"
+                        >
+                          <Swords className="h-3 w-3" />
+                          {t('panels.diplomacy.confirmWarBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmTarget(null)}
+                          className="rounded border border-[#8c6d3f]/50 bg-[#f3e6c8] px-2 py-1 text-[10px] font-semibold text-[#4a3e2e] hover:bg-[#e8d7b3]"
+                        >
+                          {t('panels.diplomacy.cancelBtn')}
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmTarget(faction)}
+                        className="flex items-center gap-1 rounded border border-[#b82936]/60 bg-[#fff2f2] px-2.5 py-1 text-[10px] font-bold text-[#b82936] hover:bg-[#b82936] hover:text-white"
+                      >
+                        <Swords className="h-3 w-3" />
+                        {t('panels.diplomacy.declareWarBtn')}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}

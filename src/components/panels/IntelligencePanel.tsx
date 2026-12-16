@@ -75,6 +75,7 @@ export const IntelligencePanel: React.FC = () => {
 
   const playerFaction = useGameStore((s) => s.playerFaction);
   const scenarioId = useGameStore((s) => s.scenarioId);
+  const warPairs = useGameStore((s) => s.warPairs);
   const factions = useGameStore((s) => s.factions);
   const ships = useGameStore((s) => s.ships);
   const bases = useGameStore((s) => s.bases);
@@ -86,19 +87,19 @@ export const IntelligencePanel: React.FC = () => {
   const sortedFactions = useMemo(() => {
     const rank = (f: Faction) => {
       if (f === playerFaction) return 0;
-      if (getAlliance(f) !== playerAlliance && !isNeutral(playerFaction, f, scenarioId)) return 1;
-      if (isNeutral(playerFaction, f, scenarioId)) return 2;
+      if (getAlliance(f) !== playerAlliance && !isNeutral(playerFaction, f, scenarioId, warPairs)) return 1;
+      if (isNeutral(playerFaction, f, scenarioId, warPairs)) return 2;
       return 3;
     };
     return [...ALL_FACTIONS].sort((a, b) => rank(a) - rank(b));
-  }, [playerFaction, playerAlliance, scenarioId]);
+  }, [playerFaction, playerAlliance, scenarioId, warPairs]);
 
   const defaultFaction = useMemo(() => {
     const firstHostile = sortedFactions.find(
-      (f) => f !== playerFaction && getAlliance(f) !== playerAlliance && !isNeutral(playerFaction, f, scenarioId)
+      (f) => f !== playerFaction && getAlliance(f) !== playerAlliance && !isNeutral(playerFaction, f, scenarioId, warPairs)
     );
     return firstHostile ?? sortedFactions[0] ?? playerFaction;
-  }, [sortedFactions, playerFaction, playerAlliance, scenarioId]);
+  }, [sortedFactions, playerFaction, playerAlliance, scenarioId, warPairs]);
 
   const [selectedFaction, setSelectedFaction] = useState<Faction>(defaultFaction);
   const [mode, setMode] = useState<IntelMode>('TECH');
@@ -110,7 +111,7 @@ export const IntelligencePanel: React.FC = () => {
   const targetAlliance = getAlliance(selectedFaction);
   const isSelf = selectedFaction === playerFaction;
   const isAllied = !isSelf && targetAlliance === playerAlliance;
-  const isNeutralFac = !isSelf && isNeutral(playerFaction, selectedFaction, scenarioId);
+  const isNeutralFac = !isSelf && isNeutral(playerFaction, selectedFaction, scenarioId, warPairs);
 
   const completedTechIds = fState?.completedTechIds ?? [];
   const techBonuses = useMemo(
@@ -460,7 +461,7 @@ export const IntelligencePanel: React.FC = () => {
             const selected = fac === selectedFaction;
             const facSelf = fac === playerFaction;
             const facAllied = !facSelf && getAlliance(fac) === playerAlliance;
-            const facNeutral = !facSelf && isNeutral(playerFaction, fac, scenarioId);
+            const facNeutral = !facSelf && isNeutral(playerFaction, fac, scenarioId, warPairs);
             const tag = facSelf
               ? t('panels.intelligence.tagSelf')
               : facAllied

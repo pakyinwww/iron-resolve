@@ -58,6 +58,7 @@ export const PacificMapCanvas: React.FC = () => {
   const fleets = useGameStore((s) => s.fleets);
   const ships = useGameStore((s) => s.ships);
   const scenarioId = useGameStore((s) => s.scenarioId);
+  const warPairs = useGameStore((s) => s.warPairs);
   const playerFaction = useGameStore((s) => s.playerFaction);
   const factions = useGameStore((s) => s.factions);
   const selectedBaseId = useGameStore((s) => s.selectedBaseId);
@@ -144,6 +145,7 @@ export const PacificMapCanvas: React.FC = () => {
     selectedFleetId,
     playerFaction,
     scenarioId,
+    warPairs,
     factions,
     tacticalTargeting,
     lastStrikeEffect,
@@ -167,6 +169,7 @@ export const PacificMapCanvas: React.FC = () => {
     selectedFleetId,
     playerFaction,
     scenarioId,
+    warPairs,
     factions,
     tacticalTargeting,
     lastStrikeEffect,
@@ -373,7 +376,8 @@ export const PacificMapCanvas: React.FC = () => {
                     st.fleets,
                     st.scenarioId,
                     timeSec,
-                    scale
+                    scale,
+                    st.warPairs
                   );
                 }
               } else {
@@ -402,7 +406,8 @@ export const PacificMapCanvas: React.FC = () => {
                   st.fleets,
                   st.scenarioId,
                   timeSec,
-                  scale
+                  scale,
+                  st.warPairs
                 );
               }
             }
@@ -431,7 +436,8 @@ export const PacificMapCanvas: React.FC = () => {
                   st.fleets,
                   st.scenarioId,
                   timeSec,
-                  scale
+                  scale,
+                  st.warPairs
                 );
               } else {
                 const facSt = st.factions[tFleet.faction];
@@ -456,7 +462,8 @@ export const PacificMapCanvas: React.FC = () => {
                   st.fleets,
                   st.scenarioId,
                   timeSec,
-                  scale
+                  scale,
+                  st.warPairs
                 );
               }
             }
@@ -601,7 +608,7 @@ export const PacificMapCanvas: React.FC = () => {
       if (tacticalTargeting.type === 'BASE_AIRSTRIKE') {
         if (!tacticalTargeting.baseId) return '';
         const tBase = bases[tacticalTargeting.baseId];
-        if (!tBase || !isHostile(tBase.faction, targetFaction, scenarioId)) return '';
+        if (!tBase || !isHostile(tBase.faction, targetFaction, scenarioId, warPairs)) return '';
         const facSt = factions[tBase.faction];
         const techIds = facSt?.completedTechIds ?? [];
         const radiusPx = getBaseAirGroupInfo(
@@ -618,7 +625,7 @@ export const PacificMapCanvas: React.FC = () => {
       }
 
       const tFleet = tacticalTargeting.fleetId ? fleets[tacticalTargeting.fleetId] : null;
-      if (!tFleet || !isHostile(tFleet.faction, targetFaction, scenarioId)) return '';
+      if (!tFleet || !isHostile(tFleet.faction, targetFaction, scenarioId, warPairs)) return '';
       if (tacticalTargeting.type === 'SHELL' && targetKind !== 'FLEET') return '';
       if (tacticalTargeting.type === 'SHORE_BOMBARD' && (targetKind !== 'BASE' || portLevel <= 0)) {
         return '';
@@ -699,8 +706,8 @@ export const PacificMapCanvas: React.FC = () => {
 
     const hit = findHit(clientX, clientY);
     if (hit.base) {
-      if (isNeutral(hit.base.faction, playerFaction, scenarioId)) return false;
-      const mission = isHostile(hit.base.faction, playerFaction, scenarioId) ? 'INVADE' : 'MOVE';
+      if (isNeutral(hit.base.faction, playerFaction, scenarioId, warPairs)) return false;
+      const mission = isHostile(hit.base.faction, playerFaction, scenarioId, warPairs) ? 'INVADE' : 'MOVE';
       dispatchFleet(selFleet.id, hit.base.id, mission);
       return true;
     }
@@ -774,7 +781,7 @@ export const PacificMapCanvas: React.FC = () => {
             facSt?.customAircraftModels,
             facSt?.activeCustomAircraftIds
           );
-          if (hit.fleet && isHostile(playerFaction, hit.fleet.faction, scenarioId)) {
+          if (hit.fleet && isHostile(playerFaction, hit.fleet.faction, scenarioId, warPairs)) {
             const distPx = getDistance(originBase.x, originBase.y, hit.fleet.x, hit.fleet.y);
             if (distPx <= aInfo.maxRadiusPx) {
               setPendingBaseAir({
@@ -786,7 +793,7 @@ export const PacificMapCanvas: React.FC = () => {
                 distPx,
               });
             }
-          } else if (hit.base && isHostile(playerFaction, hit.base.faction, scenarioId)) {
+          } else if (hit.base && isHostile(playerFaction, hit.base.faction, scenarioId, warPairs)) {
             const distPx = getDistance(originBase.x, originBase.y, hit.base.x, hit.base.y);
             if (distPx <= aInfo.maxRadiusPx) {
               setPendingBaseAir({
@@ -804,13 +811,13 @@ export const PacificMapCanvas: React.FC = () => {
         if (
           tacticalTargeting.type !== 'SHORE_BOMBARD' &&
           hit.fleet &&
-          isHostile(playerFaction, hit.fleet.faction, scenarioId)
+          isHostile(playerFaction, hit.fleet.faction, scenarioId, warPairs)
         ) {
           executeTacticalStrike('FLEET', hit.fleet.id);
         } else if (
           tacticalTargeting.type !== 'SHELL' &&
           hit.base &&
-          isHostile(playerFaction, hit.base.faction, scenarioId) &&
+          isHostile(playerFaction, hit.base.faction, scenarioId, warPairs) &&
           (tacticalTargeting.type !== 'SHORE_BOMBARD' || hit.base.portLevel > 0)
         ) {
           executeTacticalStrike('BASE', hit.base.id);

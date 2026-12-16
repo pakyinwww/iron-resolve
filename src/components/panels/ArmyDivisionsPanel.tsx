@@ -88,7 +88,7 @@ export const ArmyDivisionsPanel: React.FC = () => {
       isFriendly && div.baseId
         ? Object.values(bases).filter((b) => {
             if (b.id === div.baseId) return false;
-            if (isHostile(b.faction, playerFaction, scenarioId)) {
+            if (isHostile(b.faction, playerFaction, scenarioId, state.warPairs)) {
               return LAND_LINES.some(
                 (l) =>
                   !l.depot &&
@@ -123,7 +123,7 @@ export const ArmyDivisionsPanel: React.FC = () => {
             .filter((b) => {
               if (b.id === originBase.id) return false;
               const eligibleFaction =
-                b.faction === playerFaction || isHostile(b.faction, playerFaction, scenarioId);
+                b.faction === playerFaction || isHostile(b.faction, playerFaction, scenarioId, state.warPairs);
               if (!eligibleFaction) return false;
               const dist = getDistance(originBase.x, originBase.y, b.x, b.y);
               const inRange = getBaseTransportInfo(originBase, pf.customAircraftModels, dist);
@@ -145,7 +145,7 @@ export const ArmyDivisionsPanel: React.FC = () => {
       : null;
     const airborneIsHostile = Boolean(
       selectedAirborneTarget &&
-        isHostile(selectedAirborneTarget.faction, playerFaction, scenarioId)
+        isHostile(selectedAirborneTarget.faction, playerFaction, scenarioId, state.warPairs)
     );
     const airborneRisk =
       originBase && selectedAirborneTarget
@@ -252,7 +252,7 @@ export const ArmyDivisionsPanel: React.FC = () => {
               >
                 {reachableTargets.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {isHostile(b.faction, playerFaction, scenarioId) ? '[⚔] ' : '[→] '}
+                    {isHostile(b.faction, playerFaction, scenarioId, state.warPairs) ? '[⚔] ' : '[→] '}
                     {getBaseName(b)}
                   </option>
                 ))}
@@ -304,7 +304,7 @@ export const ArmyDivisionsPanel: React.FC = () => {
                   >
                     {airborneReachableBases.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {isHostile(b.faction, playerFaction, scenarioId)
+                        {isHostile(b.faction, playerFaction, scenarioId, state.warPairs)
                           ? `[⚔ ${t('airlift.airborneAssaultTag')}] `
                           : `[✈ ${t('airlift.airborneDeployTag')}] `}
                         {getBaseName(b)}

@@ -1,4 +1,5 @@
 import { TECH_TREE } from '../data/tech';
+import { kmToMapPx } from '../data/landmasses';
 import {
   AircraftModel,
   AircraftRole,
@@ -340,31 +341,31 @@ interface AircraftRoleBaseSpec {
 export const AIRCRAFT_ROLE_BASE_SPECS: Record<AircraftRole, AircraftRoleBaseSpec> = {
   FIGHTER: {
     combatRadiusKm: 660,
-    combatRadiusPx: 146,
+    combatRadiusPx: kmToMapPx(660),
     attackPower: 0.96,
     designFeeBase: 650,
   },
   DIVE_BOMBER: {
     combatRadiusKm: 620,
-    combatRadiusPx: 138,
+    combatRadiusPx: kmToMapPx(620),
     attackPower: 0.98,
     designFeeBase: 700,
   },
   TORPEDO_BOMBER: {
     combatRadiusKm: 640,
-    combatRadiusPx: 142,
+    combatRadiusPx: kmToMapPx(640),
     attackPower: 1.0,
     designFeeBase: 720,
   },
   SEAPLANE: {
     combatRadiusKm: 600,
-    combatRadiusPx: 134,
+    combatRadiusPx: kmToMapPx(600),
     attackPower: 0.96,
     designFeeBase: 550,
   },
   TRANSPORT: {
     combatRadiusKm: 1100,
-    combatRadiusPx: 240,
+    combatRadiusPx: kmToMapPx(1100),
     attackPower: 0.25,
     designFeeBase: 620,
   },
@@ -400,7 +401,7 @@ export function previewAircraftDesign(
   const maxPoints = getAircraftDesignBudget(completedTechIds);
 
   const combatRadiusKm = Math.round(base.combatRadiusKm + rngPts * 62 + framePts * 18);
-  const combatRadiusPx = Math.round(base.combatRadiusPx + rngPts * 13.5 + framePts * 4);
+  const combatRadiusPx = kmToMapPx(combatRadiusKm);
   const attackPower = Number(
     (base.attackPower + fpPts * 0.055 + framePts * 0.028).toFixed(2)
   );

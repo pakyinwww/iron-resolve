@@ -1079,7 +1079,8 @@ export function drawTacticalRangeOverlay(
   fleets: Record<string, Fleet>,
   scenarioId: string,
   timeSec: number,
-  scale = 1
+  scale = 1,
+  warPairs?: string[]
 ): void {
   if (radiusPx <= 0) return;
 
@@ -1231,7 +1232,7 @@ export function drawTacticalRangeOverlay(
     }
   } else if (type === 'SHORE_BOMBARD' || type === 'AIRSTRIKE' || type === 'BASE_AIRSTRIKE') {
     for (const base of Object.values(bases)) {
-      if (!isHostile(origin.faction, base.faction, scenarioId)) continue;
+      if (!isHostile(origin.faction, base.faction, scenarioId, warPairs)) continue;
       if (type === 'SHORE_BOMBARD' && base.portLevel <= 0) continue;
       if (getDistance(origin.x, origin.y, base.x, base.y) <= radiusPx) {
         drawReticle(base.x, base.y, 17 * scale);
@@ -1251,7 +1252,7 @@ export function drawTacticalRangeOverlay(
         ox += (20 + count * 18) * scale;
         oy -= 16 * scale;
       }
-      if (!isHostile(origin.faction, other.faction, scenarioId)) continue;
+      if (!isHostile(origin.faction, other.faction, scenarioId, warPairs)) continue;
       if (getDistance(origin.x, origin.y, other.x, other.y) <= radiusPx) {
         drawReticle(ox, oy, 16 * scale);
       }

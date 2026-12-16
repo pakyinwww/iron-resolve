@@ -13,6 +13,7 @@ import {
   syncBaseAircraftCounts,
 } from '../data/aircraft';
 import { BASE_TEMPLATES } from '../data/bases';
+import { kmToMapPx } from '../data/landmasses';
 import {
   controlsLine,
   createInitialLandLineStates,
@@ -27,6 +28,7 @@ import i18n from '../i18n';
 import {
   getBaseName,
   getBlueprintClassName,
+  getFactionName,
   getFleetName,
   getMissionLabel,
 } from '../i18n/helpers';
@@ -44,7 +46,9 @@ import {
   ArmyDivision,
   BaseFacilityKey,
   CargoResourceKey,
+  DiplomacyMode,
   Faction,
+  getInitialWarPairs,
   isHostile,
   isNeutral,
   FleetMission,
@@ -95,6 +99,7 @@ import {
   getFactionTechBonuses,
 } from '../engine/battle';
 import { findSeaRoute, getDistance } from '../engine/pathfinding';
+import { declareWarPair } from '../engine/diplomacy';
 import { advanceOneDay, getFleetCargoCapacity, getFleetLstCapacity } from '../engine/simulation';
 import { disbandFleetToReserve, transferShipToFleetState } from '../engine/fleetReserve';
 import {
@@ -117,7 +122,8 @@ interface GameActions {
   lastStrikeEffect: StrikeVisualEffect | null;
   sendLand: (lineId: string, reverse: boolean) => void;
   upgradeLandLineRail: (lineId: string) => void;
-  startScenario: (scenarioId: string, faction: Faction) => void;
+  startScenario: (scenarioId: string, faction: Faction, diplomacyMode?: DiplomacyMode) => void;
+  declareWar: (targetFaction: Faction) => void;
   returnToTitle: () => void;
   setSpeed: (speed: GameSpeed) => void;
   tickDay: () => void;
@@ -287,9 +293,44 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     });
   },
 
-  startScenario: (scenarioId, faction) => {
-    const next = createInitialGameState(scenarioId, faction);
+  startScenario: (scenarioId, faction, diplomacyMode = 'HISTORICAL') => {
+    const next = createInitialGameState(scenarioId, faction, diplomacyMode);
     set({ ...next, tacticalTargeting: null, lastStrikeEffect: null });
+  },
+
+  declareWar: (targetFaction) => {
+    const state = get();
+    const res = declareWarPair(
+      state.warPairs,
+      state.scenarioId,
+      state.playerFaction,
+      targetFaction
+    );
+    if (!res.changed) return;
+    const dateStr = formatGameDate(state.startDate, state.dayCount);
+    const playerName = getFactionName(state.playerFaction);
+    const targetName = getFactionName(targetFaction);
+    set({
+      warPairs: res.warPairs,
+      telegrams: [
+        {
+          id: `tg_war_${state.playerFaction}_${targetFaction}_${Date.now()}`,
+          day: state.dayCount,
+          dateStr,
+          title: i18n.t('telegrams.declareWarTitle', {
+            aggressor: playerName,
+            target: targetName,
+          }),
+          body: i18n.t('telegrams.declareWarBody', {
+            aggressor: playerName,
+            target: targetName,
+          }),
+          category: 'COUNCIL' as const,
+          read: false,
+        },
+        ...state.telegrams,
+      ].slice(0, 60),
+    });
   },
 
   returnToTitle: () => {
@@ -348,12 +389,12 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const fleet = state.fleets[fleetId];
     const targetBase = state.bases[targetBaseId];
     if (!fleet || !targetBase || fleet.faction !== state.playerFaction) return;
-    if (isNeutral(fleet.faction, targetBase.faction, state.scenarioId)) return;
+    if (isNeutral(fleet.faction, targetBase.faction, state.scenarioId, state.warPairs)) return;
     if (fleet.baseId && fleet.baseId === targetBaseId) return;
 
     // If docked at a base, plot sea-lane route; if already in open sea, sail directly to target base!
     const route = fleet.baseId
-      ? findSeaRoute(state.bases, fleet.baseId, targetBaseId, fleet.faction, state.scenarioId)
+      ? findSeaRoute(state.bases, fleet.baseId, targetBaseId, fleet.faction, state.scenarioId, state.warPairs)
       : [targetBaseId];
     const originId = fleet.baseId ?? fleet.originBaseId;
     const bases = { ...state.bases };
@@ -1841,7 +1882,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     let route: string[] = [];
     let mission: ArmyDivision['mission'] = 'MARCH';
 
-    if (isHostile(targetBase.faction, div.faction, state.scenarioId)) {
+    if (isHostile(targetBase.faction, div.faction, state.scenarioId, state.warPairs)) {
       const directLine = findConnectingLine(div.baseId, targetBaseId);
       if (!directLine) return;
       route = [targetBaseId];
@@ -2005,6 +2046,16 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       parsed.divisions ??= {};
       parsed.airBridges ??= [];
       parsed.selectedDivisionId ??= null;
+      if (parsed.factions) {
+        for (const fState of Object.values(parsed.factions)) {
+          if (fState?.customAircraftModels) {
+            fState.customAircraftModels = fState.customAircraftModels.map((m) => ({
+              ...m,
+              combatRadiusPx: kmToMapPx(m.combatRadiusKm),
+            }));
+          }
+        }
+      }
       if ((parsed.activePanel as string) === 'SHIPYARD' || (parsed.activePanel as string) === 'LOGISTICS') {
         parsed.activePanel = 'BASE';
       }
@@ -2064,6 +2115,15 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       for (const fleet of Object.values(parsed.fleets)) {
         const port = fleet.baseId && parsed.bases[fleet.baseId];
         if (port) Object.assign(fleet, { x: port.x, y: port.y });
+      }
+      if (!parsed.diplomacyMode) {
+        parsed.diplomacyMode = 'HISTORICAL';
+      }
+      if (!parsed.warPairs) {
+        parsed.warPairs = getInitialWarPairs(parsed.scenarioId);
+      }
+      if (!parsed.triggeredDiplomacyEvents) {
+        parsed.triggeredDiplomacyEvents = [];
       }
       set({ ...parsed, screen: 'PLAYING', speed: 0 });
       return true;

@@ -2,19 +2,58 @@ export type Faction = 'IJN' | 'KMS' | 'RM' | 'USN' | 'RN' | 'USSR' | 'ROC' | 'FR
 
 export type Alliance = 'AXIS' | 'ALLIES';
 
+export type DiplomacyMode = 'HISTORICAL' | 'AHISTORICAL';
+
 export const ALL_FACTIONS: Faction[] = ['IJN', 'KMS', 'RM', 'USN', 'RN', 'USSR', 'ROC', 'FRA'];
 
 export function getAlliance(faction: Faction): Alliance {
   return faction === 'IJN' || faction === 'KMS' || faction === 'RM' ? 'AXIS' : 'ALLIES';
 }
 
-export function isNeutral(a: Faction, b: Faction, scenarioId: string): boolean {
-  return scenarioId !== 'iron_ocean_1943' &&
-    ((a === 'USSR' && b === 'IJN') || (a === 'IJN' && b === 'USSR'));
+export function makeWarPairKey(a: Faction, b: Faction): string {
+  return a < b ? `${a}:${b}` : `${b}:${a}`;
 }
 
-export function isHostile(a: Faction, b: Faction, scenarioId: string): boolean {
-  return getAlliance(a) !== getAlliance(b) && !isNeutral(a, b, scenarioId);
+export function getInitialWarPairs(scenarioId: string): string[] {
+  if (scenarioId === 'marco_polo_1937') {
+    return [makeWarPairKey('IJN', 'ROC')];
+  }
+  const pairs: string[] = [];
+  for (let i = 0; i < ALL_FACTIONS.length; i++) {
+    for (let j = i + 1; j < ALL_FACTIONS.length; j++) {
+      const a = ALL_FACTIONS[i];
+      const b = ALL_FACTIONS[j];
+      if (getAlliance(a) === getAlliance(b)) continue;
+      if (
+        scenarioId !== 'iron_ocean_1943' &&
+        ((a === 'USSR' && b === 'IJN') || (a === 'IJN' && b === 'USSR'))
+      ) {
+        continue;
+      }
+      pairs.push(makeWarPairKey(a, b));
+    }
+  }
+  return pairs;
+}
+
+export function isNeutral(
+  a: Faction,
+  b: Faction,
+  scenarioId: string,
+  warPairs?: string[]
+): boolean {
+  if (a === b || getAlliance(a) === getAlliance(b)) return false;
+  const activeWarPairs = warPairs ?? getInitialWarPairs(scenarioId);
+  return !activeWarPairs.includes(makeWarPairKey(a, b));
+}
+
+export function isHostile(
+  a: Faction,
+  b: Faction,
+  scenarioId: string,
+  warPairs?: string[]
+): boolean {
+  return getAlliance(a) !== getAlliance(b) && !isNeutral(a, b, scenarioId, warPairs);
 }
 
 export const FACTION_META: Record<
@@ -646,6 +685,9 @@ export interface GameState {
   screen: 'TITLE' | 'PLAYING';
   scenarioId: string;
   playerFaction: Faction;
+  diplomacyMode?: DiplomacyMode;
+  warPairs?: string[];
+  triggeredDiplomacyEvents?: string[];
   dayCount: number; // 1, 2, 3...
   startDate: { year: number; month: number; day: number };
   speed: GameSpeed;

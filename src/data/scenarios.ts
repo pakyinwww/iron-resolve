@@ -5,11 +5,13 @@ import {
   ALL_FACTIONS,
   ArmyDivision,
   Base,
+  DiplomacyMode,
   Faction,
   FACTION_META,
   FactionState,
   Fleet,
   GameState,
+  getInitialWarPairs,
   Regiment,
   RegimentType,
   ScenarioDefinition,
@@ -97,7 +99,8 @@ export function formatGameDate(
 
 export function createInitialGameState(
   scenarioId: string,
-  playerFaction: Faction
+  playerFaction: Faction,
+  diplomacyMode: DiplomacyMode = 'HISTORICAL'
 ): GameState {
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
 
@@ -868,6 +871,9 @@ export function createInitialGameState(
     screen: 'PLAYING',
     scenarioId: scenario.id,
     playerFaction,
+    diplomacyMode,
+    warPairs: getInitialWarPairs(scenario.id),
+    triggeredDiplomacyEvents: [],
     dayCount: 1,
     startDate: { ...scenario.startDate },
     speed: 0,

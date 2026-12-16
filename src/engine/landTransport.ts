@@ -628,12 +628,17 @@ export function controlsLine(line: LandLine, bases: Record<string, Base>, owner:
   return bases[line.from]?.faction === owner && bases[line.to]?.faction === owner;
 }
 
-export function isContestedLine(line: LandLine, bases: Record<string, Base>, scenarioId: string): boolean {
+export function isContestedLine(
+  line: LandLine,
+  bases: Record<string, Base>,
+  scenarioId: string,
+  warPairs?: string[]
+): boolean {
   if (line.depot) return false;
   const from = bases[line.from];
   const to = bases[line.to];
   if (!from || !to) return false;
-  return isHostile(from.faction, to.faction, scenarioId);
+  return isHostile(from.faction, to.faction, scenarioId, warPairs);
 }
 
 /**

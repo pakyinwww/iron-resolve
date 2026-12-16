@@ -9,13 +9,14 @@ import {
   getScenarioTitle,
 } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
-import { Faction } from '../../types/game';
+import { DiplomacyMode, Faction } from '../../types/game';
 import { LanguageSwitcher } from '../common/LanguageSwitcher';
 
 export const TitleScreen: React.FC = () => {
   const { t } = useTranslation();
   const [selectedScenario, setSelectedScenario] = useState(SCENARIOS[0].id);
   const [selectedFaction, setSelectedFaction] = useState<Faction>('IJN');
+  const [diplomacyMode, setDiplomacyMode] = useState<DiplomacyMode>('HISTORICAL');
   const startScenario = useGameStore((s) => s.startScenario);
   const loadGame = useGameStore((s) => s.loadGame);
   const hasSavedGame = useGameStore((s) => s.hasSavedGame);
@@ -209,9 +210,43 @@ export const TitleScreen: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-6 space-y-2.5 border-t border-[#8c6d3f]/40 pt-4">
+            <div className="mt-4 rounded border border-[#8c6d3f]/40 bg-[#f6ecd7] p-3">
+              <div className="mb-2 text-xs font-bold text-[#102136]">
+                {t('title.diplomacyModeTitle')}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {(['HISTORICAL', 'AHISTORICAL'] as const).map((mode) => {
+                  const active = diplomacyMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setDiplomacyMode(mode)}
+                      className={`rounded border-2 px-2.5 py-2 text-left transition-all ${
+                        active
+                          ? 'border-[#102136] bg-[#fffaf0] shadow-sm'
+                          : 'border-[#8c6d3f]/40 bg-[#f2e8d2]/70 hover:border-[#8c6d3f]'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-[#102136]">
+                        {mode === 'HISTORICAL'
+                          ? t('title.modeHistorical')
+                          : t('title.modeAhistorical')}
+                      </div>
+                      <p className="mt-0.5 text-[10px] leading-snug text-[#4a3e2e]">
+                        {mode === 'HISTORICAL'
+                          ? t('title.modeHistoricalDesc')
+                          : t('title.modeAhistoricalDesc')}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2.5 border-t border-[#8c6d3f]/40 pt-4">
               <button
-                onClick={() => startScenario(selectedScenario, selectedFaction)}
+                onClick={() => startScenario(selectedScenario, selectedFaction, diplomacyMode)}
                 className="brass-btn flex w-full items-center justify-center gap-2 rounded py-3 text-base shadow-md"
               >
                 <Play className="h-5 w-5 fill-current" />

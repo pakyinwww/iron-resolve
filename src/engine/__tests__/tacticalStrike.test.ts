@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AIRCRAFT_MODELS,
   getBaseAirGroupInfo,
   getBaseAirstrikeEligibleAircraft,
   getBaseFerryRangeInfo,
   getFleetAirGroupInfo,
 } from '../../data/aircraft';
+import { kmToMapPx } from '../../data/landmasses';
 import { createInitialGameState } from '../../data/scenarios';
 import { useGameStore } from '../../store/gameStore';
 import {
@@ -140,21 +142,21 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     const cvFleet = state.fleets['ijn_f1'];
     const enemyFleet = state.fleets['usn_f1'];
 
-    // Place enemy fleet at distance 190px:
-    // Outside D3A Val radius (165px), but INSIDE B5N Kate torpedo bomber radius (215px)!
+    // Place enemy fleet at distance 60px (~870km):
+    // Outside D3A Val radius (740km = 51px), but INSIDE B5N Kate torpedo bomber radius (980km = 68px)!
     cvFleet.baseId = null;
     cvFleet.x = 1200;
     cvFleet.y = 450;
     enemyFleet.baseId = null;
-    enemyFleet.x = 1390;
+    enemyFleet.x = 1260;
     enemyFleet.y = 450;
 
     expect(checkAirstrikeReadiness(state, cvFleet.id, 'ALL')).toEqual({ ok: true });
-    // Mixed wave (limited by D3A 165px) and Dive Bomber only cannot reach 190px
+    // Mixed wave (limited by D3A 51px) and Dive Bomber only cannot reach 60px
     expect(executeDirectAirstrike(state, cvFleet.id, 'FLEET', enemyFleet.id, 'ALL')).toBeNull();
     expect(executeDirectAirstrike(state, cvFleet.id, 'FLEET', enemyFleet.id, 'DIVE_BOMBER')).toBeNull();
 
-    // Torpedo Bomber only (B5N Kate 215px) CAN reach 190px!
+    // Torpedo Bomber only (B5N Kate 68px) CAN reach 60px!
     const enemyHpBefore = enemyFleet.shipIds.reduce((acc, sid) => acc + state.ships[sid].hp, 0);
     const outcome = executeDirectAirstrike(state, cvFleet.id, 'FLEET', enemyFleet.id, 'TORPEDO_BOMBER');
     expect(outcome).not.toBeNull();
@@ -211,9 +213,9 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     const origin = state.bases['takao'];
     const target = state.bases['manila']; // Hostile USN base nearby Takao
 
-    // Place Manila at 190px from Takao: outside D3A Val (165px) but inside B5N Kate (215px)
+    // Place Manila at 60px (~870km) from Takao: outside D3A Val (51px) but inside B5N Kate (68px)
     target.x = origin.x;
-    target.y = origin.y + 190;
+    target.y = origin.y + 60;
     origin.airfieldLevel = 3;
     origin.fuel = 500;
     origin.ammo = 500;
@@ -223,11 +225,11 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
 
     const allInfo = getBaseAirGroupInfo(origin, [], 'ALL');
     const tbInfo = getBaseAirGroupInfo(origin, [], 'TORPEDO_BOMBER');
-    expect(allInfo.radiusPx).toBe(165);
-    expect(tbInfo.radiusPx).toBe(215);
+    expect(allInfo.radiusPx).toBe(kmToMapPx(740));
+    expect(tbInfo.radiusPx).toBe(kmToMapPx(980));
 
     expect(checkBaseAirstrikeReadiness(state, origin.id, 'ALL')).toEqual({ ok: true });
-    // Combined wave (165px) cannot reach 190px; Torpedo bomber wave (215px) CAN
+    // Combined wave (51px) cannot reach 60px; Torpedo bomber wave (68px) CAN
     expect(executeBaseAirstrike(state, origin.id, 'BASE', target.id, 'ALL')).toBeNull();
 
     const targetFuelBefore = target.fuel;
@@ -268,7 +270,7 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     };
     const dest = {
       ...init.bases['yokosuka'],
-      x: origin.x + 80,
+      x: origin.x + 50,
       y: origin.y,
       airfieldLevel: 3,
       aircraftStock: { ijn_a6m2: 5 },
@@ -305,7 +307,7 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
       airfieldLevel: 3,
       fuel: 500,
       ammo: 500,
-      // D3A: 165px, A6M2: 200px, B5N: 215px, Ki-57 transport: 290px
+      // D3A: 740km (51px), A6M2: 920km (63px), B5N: 980km (68px), Ki-57 transport: 1350km (93px)
       aircraftStock: { ijn_d3a: 12, ijn_a6m2: 18, ijn_b5n: 15, ijn_ki57: 6 },
       landFighters: 18,
       landBombers: 27,
@@ -314,11 +316,11 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     const enemyTarget = {
       ...init.bases['manila'],
       x: origin.x,
-      y: origin.y + 190, // beyond D3A (165), within A6M2 (200) & B5N (215)
+      y: origin.y + 60, // beyond D3A (51px), within A6M2 (63px) & B5N (68px)
     };
     const friendlyTarget = {
       ...init.bases['kure'],
-      x: origin.x + 210, // beyond D3A (165) & A6M2 (200), within B5N (215) & Ki-57 (290)
+      x: origin.x + 66, // beyond D3A (51px) & A6M2 (63px), within B5N (68px) & Ki-57 (93px)
       y: origin.y,
       airfieldLevel: 3,
       aircraftStock: {},
@@ -327,28 +329,33 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
       landTransports: 0,
     };
 
-    // 1. Base airstrike max radius uses longest-range bomber (B5N = 215px / 980km)
+    // Every built-in aircraft model's combatRadiusPx must strictly match kmToMapPx(combatRadiusKm)
+    for (const m of AIRCRAFT_MODELS) {
+      expect(m.combatRadiusPx).toBe(kmToMapPx(m.combatRadiusKm));
+    }
+
+    // 1. Base airstrike max radius uses longest-range bomber (B5N = 980km / 68px)
     const airInfo = getBaseAirGroupInfo(origin, ['air_1'], 'ALL');
-    expect(airInfo.maxRadiusPx).toBe(215);
+    expect(airInfo.maxRadiusPx).toBe(kmToMapPx(980));
     expect(airInfo.maxRadiusKm).toBe(980);
     expect(airInfo.longestRangeBomberModel?.id).toBe('ijn_b5n');
 
-    // Only in-range combat aircraft (excluding D3A and Ki-57 transport) are eligible at 190px
-    const strikeEligible = getBaseAirstrikeEligibleAircraft(origin, ['air_1'], 190);
+    // Only in-range combat aircraft (excluding D3A and Ki-57 transport) are eligible at 60px
+    const strikeEligible = getBaseAirstrikeEligibleAircraft(origin, ['air_1'], 60);
     const strikeIds = strikeEligible.map((e) => e.model.id);
     expect(strikeIds).toContain('ijn_b5n');
     expect(strikeIds).toContain('ijn_a6m2');
     expect(strikeIds).not.toContain('ijn_d3a');
     expect(strikeIds).not.toContain('ijn_ki57');
 
-    // 2. Base ferry max radius uses longest-range aircraft (Ki-57 = 290px / 1350km)
+    // 2. Base ferry max radius uses longest-range aircraft (Ki-57 = 1350km / 93px)
     const ferryInfo = getBaseFerryRangeInfo(origin, ['air_1']);
-    expect(ferryInfo.maxRadiusPx).toBe(290);
+    expect(ferryInfo.maxRadiusPx).toBe(kmToMapPx(1350));
     expect(ferryInfo.maxRadiusKm).toBe(1350);
     expect(ferryInfo.longestRangeModel?.id).toBe('ijn_ki57');
 
-    // At 210px, only B5N (215px) and Ki-57 (290px) have sufficient range
-    const ferryEligible = getBaseFerryRangeInfo(origin, ['air_1'], undefined, undefined, 210);
+    // At 66px, only B5N (68px) and Ki-57 (93px) have sufficient range
+    const ferryEligible = getBaseFerryRangeInfo(origin, ['air_1'], undefined, undefined, 66);
     expect(ferryEligible.entries.map((e) => e.model.id)).toEqual(['ijn_ki57', 'ijn_b5n']);
 
     // 3. Execute range-first BASE_AIRSTRIKE with post-click selected aircraft

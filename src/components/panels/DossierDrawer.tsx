@@ -106,6 +106,7 @@ const BaseListView: React.FC = () => {
   const divisions = useGameStore((s) => s.divisions);
   const playerFaction = useGameStore((s) => s.playerFaction);
   const scenarioId = useGameStore((s) => s.scenarioId);
+  const warPairs = useGameStore((s) => s.warPairs);
   const selectBase = useGameStore((s) => s.selectBase);
 
   const [filter, setFilter] = useState<'ALL' | 'FRONTLINE' | 'LOW_SUPPLY'>('ALL');
@@ -118,12 +119,12 @@ const BaseListView: React.FC = () => {
       const otherId = l.from === baseId ? l.to : l.to === baseId ? l.from : null;
       if (!otherId) return false;
       const other = bases[otherId];
-      return Boolean(other && isHostile(other.faction, playerFaction, scenarioId));
+      return Boolean(other && isHostile(other.faction, playerFaction, scenarioId, warPairs));
     });
     if (hostileLand) return true;
     return b.neighbors.some((nId) => {
       const other = bases[nId];
-      return Boolean(other && isHostile(other.faction, playerFaction, scenarioId));
+      return Boolean(other && isHostile(other.faction, playerFaction, scenarioId, warPairs));
     });
   };
 
@@ -956,6 +957,7 @@ const FleetPanel: React.FC = () => {
   const dayCount = useGameStore((s) => s.dayCount);
   const playerFaction = useGameStore((s) => s.playerFaction);
   const scenarioId = useGameStore((s) => s.scenarioId);
+  const warPairs = useGameStore((s) => s.warPairs);
   const tacticalTargeting = useGameStore((s) => s.tacticalTargeting);
   const startTacticalTargeting = useGameStore((s) => s.startTacticalTargeting);
   const setTacticalAirstrikeMode = useGameStore((s) => s.setTacticalAirstrikeMode);
@@ -982,16 +984,16 @@ const FleetPanel: React.FC = () => {
   const [showCustomSortie, setShowCustomSortie] = useState(false);
   const [showCarrierManualTransfer, setShowCarrierManualTransfer] = useState(false);
 
-  const factionBases = Object.values(bases).filter((b) => !isNeutral(b.faction, playerFaction, scenarioId));
+  const factionBases = Object.values(bases).filter((b) => !isNeutral(b.faction, playerFaction, scenarioId, warPairs));
   const effectiveTarget = targetBaseId || factionBases.find((b) => b.id !== fleet?.baseId)?.id || '';
 
   const estDays = useMemo(() => {
     if (!fleet || !effectiveTarget) return 0;
     const origin = fleet.baseId ?? fleet.originBaseId;
     if (!origin) return 0;
-    const route = findSeaRoute(bases, origin, effectiveTarget, playerFaction, scenarioId);
+    const route = findSeaRoute(bases, origin, effectiveTarget, playerFaction, scenarioId, warPairs);
     return estimateRouteDays(bases, origin, route, getFleetSpeed(fleet, ships));
-  }, [fleet, effectiveTarget, bases, ships, playerFaction, scenarioId]);
+  }, [fleet, effectiveTarget, bases, ships, playerFaction, scenarioId, warPairs]);
 
   if (!fleet) return <FleetListView />;
 
@@ -1441,7 +1443,7 @@ const FleetPanel: React.FC = () => {
                       [
                       {b.faction === playerFaction
                         ? t('panels.fleet.tagOwn')
-                        : !isHostile(b.faction, playerFaction, scenarioId)
+                        : !isHostile(b.faction, playerFaction, scenarioId, warPairs)
                         ? t('panels.fleet.tagAlly')
                         : t('panels.fleet.tagEnemy')}
                       ] {getBaseName(b)} ({getBaseRegion(b)})

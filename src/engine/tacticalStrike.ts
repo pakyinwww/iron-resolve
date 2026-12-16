@@ -279,11 +279,11 @@ export function executeDirectBombardment(
 
   if (targetKind === 'BASE') {
     if (!targetBase || targetBase.portLevel <= 0) return null;
-    if (!isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
+    if (!isHostile(fleet.faction, targetBase.faction, state.scenarioId, state.warPairs)) return null;
     if (!isTargetInRange(fleet.x, fleet.y, targetBase.x, targetBase.y, rangeInfo.radiusPx)) return null;
   } else {
     if (!targetFleet || targetFleet.shipIds.length === 0) return null;
-    if (!isHostile(fleet.faction, targetFleet.faction, state.scenarioId)) return null;
+    if (!isHostile(fleet.faction, targetFleet.faction, state.scenarioId, state.warPairs)) return null;
     if (!isTargetInRange(fleet.x, fleet.y, targetFleet.x, targetFleet.y, rangeInfo.radiusPx)) return null;
   }
 
@@ -498,7 +498,7 @@ export function initiateDirectShoreBombardmentBattle(
   const fleet = state.fleets[fleetId];
   const targetBase = state.bases[baseId];
   if (!targetBase || targetBase.portLevel <= 0) return null;
-  if (!isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
+  if (!isHostile(fleet.faction, targetBase.faction, state.scenarioId, state.warPairs)) return null;
 
   const techIds = state.factions[fleet.faction]?.completedTechIds ?? [];
   const rangeInfo = getFleetBombardRange(fleet, state.ships, techIds);
@@ -643,10 +643,10 @@ export function executeDirectAirstrike(
   const targetFleet = targetKind === 'FLEET' ? state.fleets[targetId] : null;
 
   if (targetKind === 'BASE') {
-    if (!targetBase || !isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
+    if (!targetBase || !isHostile(fleet.faction, targetBase.faction, state.scenarioId, state.warPairs)) return null;
   } else {
     if (!targetFleet || targetFleet.shipIds.length === 0) return null;
-    if (!isHostile(fleet.faction, targetFleet.faction, state.scenarioId)) return null;
+    if (!isHostile(fleet.faction, targetFleet.faction, state.scenarioId, state.warPairs)) return null;
   }
 
   const targetX = targetBase ? targetBase.x : targetFleet!.x;
@@ -974,10 +974,10 @@ export function executeBaseAirstrike(
 
   if (targetKind === 'BASE') {
     if (!targetBase || targetBase.id === baseId) return null;
-    if (!isHostile(rawOrigin.faction, targetBase.faction, state.scenarioId)) return null;
+    if (!isHostile(rawOrigin.faction, targetBase.faction, state.scenarioId, state.warPairs)) return null;
   } else {
     if (!targetFleet || targetFleet.shipIds.length === 0) return null;
-    if (!isHostile(rawOrigin.faction, targetFleet.faction, state.scenarioId)) return null;
+    if (!isHostile(rawOrigin.faction, targetFleet.faction, state.scenarioId, state.warPairs)) return null;
   }
 
   const targetX = targetBase ? targetBase.x : targetFleet!.x;

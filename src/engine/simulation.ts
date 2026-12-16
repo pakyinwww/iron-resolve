@@ -57,6 +57,7 @@ import {
   stepArmyDaily,
 } from './army';
 import { advanceBattlePhase, applyBattleResult, getFactionTechBonuses, initiateBattle } from './battle';
+import { processHistoricalDiplomacy } from './diplomacy';
 import {
   getBaseDailyFoodOutput,
   getBaseEffectiveDailyOutput,
@@ -145,6 +146,10 @@ export function advanceOneDay(prevState: GameState): GameState {
   const nextDay = prevState.dayCount + 1;
   const dateStr = formatGameDate(prevState.startDate, nextDay);
 
+  const diplomacyTick = processHistoricalDiplomacy(prevState, nextDay, dateStr);
+  const warPairs = diplomacyTick.warPairs;
+  const triggeredDiplomacyEvents = diplomacyTick.triggeredDiplomacyEvents;
+
   // Clone mutable layers for all factions
   const factions = {} as Record<Faction, FactionState>;
   for (const fac of ALL_FACTIONS) {
@@ -205,7 +210,7 @@ export function advanceOneDay(prevState: GameState): GameState {
     };
   }
 
-  let telegrams = [...prevState.telegrams];
+  let telegrams = [...diplomacyTick.telegrams, ...prevState.telegrams].slice(0, 60);
   let speed = prevState.speed;
 
   const regiments: Record<string, Regiment> = {};
@@ -478,7 +483,7 @@ export function advanceOneDay(prevState: GameState): GameState {
             if (cap > 0 && shouldTriggerStandingOrder(order, origin, dest)) {
               const cargo = loadCargoForOrder(origin, dest, order.cargoFilter, order.reserveAtOrigin, cap);
               if (getTotalCargoAmount(cargo) > 0) {
-                const route = findSeaRoute(bases, origin.id, dest.id, fleet.faction, prevState.scenarioId);
+                const route = findSeaRoute(bases, origin.id, dest.id, fleet.faction, prevState.scenarioId, warPairs);
                 if (route.length > 0) {
                   fleet.cargo = cargo;
                   fleet.mission = 'SUPPLY';
@@ -580,7 +585,7 @@ export function advanceOneDay(prevState: GameState): GameState {
         fleet.route.shift();
 
         // A port may have changed hands while the fleet was underway.
-        if (isNeutral(nextBase.faction, fleet.faction, prevState.scenarioId)) {
+        if (isNeutral(nextBase.faction, fleet.faction, prevState.scenarioId, warPairs)) {
           fleet.route = [];
           fleet.targetBaseId = null;
           fleet.mission = 'PATROL';
@@ -589,10 +594,10 @@ export function advanceOneDay(prevState: GameState): GameState {
         }
 
         // Check if enemy base
-        if (isHostile(nextBase.faction, fleet.faction, prevState.scenarioId)) {
+        if (isHostile(nextBase.faction, fleet.faction, prevState.scenarioId, warPairs)) {
           // Find defending fleet docked at this base if any
           const defFleet = Object.values(fleets).find(
-            (f) => isHostile(f.faction, fleet.faction, prevState.scenarioId) && f.baseId === nextBase.id && f.shipIds.length > 0
+            (f) => isHostile(f.faction, fleet.faction, prevState.scenarioId, warPairs) && f.baseId === nextBase.id && f.shipIds.length > 0
           );
           if (!pendingBattle) {
             pendingBattle = {
@@ -644,7 +649,7 @@ export function advanceOneDay(prevState: GameState): GameState {
                     fleet.cargo = { ...(fleet.cargo ?? {}), ...retCargo };
                   }
                 }
-                const backRoute = findSeaRoute(bases, nextBase.id, origin.id, fleet.faction, prevState.scenarioId);
+                const backRoute = findSeaRoute(bases, nextBase.id, origin.id, fleet.faction, prevState.scenarioId, warPairs);
                 if (backRoute.length > 0) {
                   fleet.standingOrderLeg = 'RETURN';
                   fleet.targetBaseId = origin.id;
@@ -705,7 +710,7 @@ export function advanceOneDay(prevState: GameState): GameState {
                   fleet.cargoFuel = takeFuel;
                   fleet.cargoAmmo = takeAmmo;
                 }
-                fleet.route = findSeaRoute(bases, nextBase.id, returnTarget, fleet.faction, prevState.scenarioId);
+                fleet.route = findSeaRoute(bases, nextBase.id, returnTarget, fleet.faction, prevState.scenarioId, warPairs);
                 fleet.targetBaseId = returnTarget;
                 fleet.baseId = null;
                 continue;
@@ -736,7 +741,7 @@ export function advanceOneDay(prevState: GameState): GameState {
     );
     outer: for (const af of axisAtSea) {
       for (const lf of alliesAtSea) {
-        if (!isHostile(af.faction, lf.faction, prevState.scenarioId)) continue;
+        if (!isHostile(af.faction, lf.faction, prevState.scenarioId, warPairs)) continue;
         const afSeaplanes = af.shipIds.reduce(
           (sum, id) => sum + (ships[id]?.airWing.seaplanes ?? 0),
           0
@@ -811,6 +816,7 @@ export function advanceOneDay(prevState: GameState): GameState {
     dateStr,
     playerFaction: prevState.playerFaction,
     scenarioId: prevState.scenarioId,
+    warPairs,
     bases,
     landLineStates,
     regiments,
@@ -822,6 +828,8 @@ export function advanceOneDay(prevState: GameState): GameState {
 
   let nextState: GameState = {
     ...prevState,
+    warPairs,
+    triggeredDiplomacyEvents,
     dayCount: nextDay,
     speed,
     factions,
@@ -1131,7 +1139,7 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
   if (idleCombatFleets.length > 0 && state.dayCount % 18 === 0) {
     const striker = idleCombatFleets[0];
     const originId = striker.baseId!;
-    const enemyBases = Object.values(bases).filter((b) => isHostile(b.faction, aiFaction, state.scenarioId));
+    const enemyBases = Object.values(bases).filter((b) => isHostile(b.faction, aiFaction, state.scenarioId, state.warPairs));
     enemyBases.sort(
       (a, b) =>
         getDistance(bases[originId].x, bases[originId].y, a.x, a.y) -
@@ -1139,7 +1147,7 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
     );
     const target = enemyBases[0];
     if (target) {
-      const route = findSeaRoute(bases, originId, target.id, aiFaction, state.scenarioId);
+      const route = findSeaRoute(bases, originId, target.id, aiFaction, state.scenarioId, state.warPairs);
       fleets[striker.id] = {
         ...striker,
         mission: 'INVADE',
@@ -1221,8 +1229,8 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
       const attackLine = LAND_LINES.find(
         (l) =>
           !l.depot &&
-          ((l.from === curBaseId && isHostile(nextBases[l.to]?.faction, aiFaction, state.scenarioId)) ||
-            (l.to === curBaseId && isHostile(nextBases[l.from]?.faction, aiFaction, state.scenarioId)))
+          ((l.from === curBaseId && isHostile(nextBases[l.to]?.faction, aiFaction, state.scenarioId, state.warPairs)) ||
+            (l.to === curBaseId && isHostile(nextBases[l.from]?.faction, aiFaction, state.scenarioId, state.warPairs)))
       );
       if (attackLine) {
         const targetId = attackLine.from === curBaseId ? attackLine.to : attackLine.from;
@@ -1250,8 +1258,8 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
           LAND_LINES.some(
             (l) =>
               !l.depot &&
-              ((l.from === b.id && isHostile(nextBases[l.to]?.faction, aiFaction, state.scenarioId)) ||
-                (l.to === b.id && isHostile(nextBases[l.from]?.faction, aiFaction, state.scenarioId)))
+              ((l.from === b.id && isHostile(nextBases[l.to]?.faction, aiFaction, state.scenarioId, state.warPairs)) ||
+                (l.to === b.id && isHostile(nextBases[l.from]?.faction, aiFaction, state.scenarioId, state.warPairs)))
           )
       );
       if (frontBase) {

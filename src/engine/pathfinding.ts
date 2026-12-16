@@ -10,7 +10,8 @@ export function findSeaRoute(
   originBaseId: string,
   targetBaseId: string,
   faction?: Faction,
-  scenarioId?: string
+  scenarioId?: string,
+  warPairs?: string[]
 ): string[] {
   if (originBaseId === targetBaseId) return [];
   const visited = new Set<string>([originBaseId]);
@@ -25,7 +26,7 @@ export function findSeaRoute(
 
     for (const neighborId of base.neighbors) {
       if (visited.has(neighborId)) continue;
-      if (faction && scenarioId && isNeutral(faction, bases[neighborId].faction, scenarioId)) continue;
+      if (faction && scenarioId && isNeutral(faction, bases[neighborId].faction, scenarioId, warPairs)) continue;
       const nextPath = [...current.path, neighborId];
       if (neighborId === targetBaseId) {
         return nextPath;

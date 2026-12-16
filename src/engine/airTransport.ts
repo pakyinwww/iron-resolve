@@ -4,6 +4,7 @@ import {
   getBaseTransportInfo,
   hydrateBaseAircraftStock,
 } from '../data/aircraft';
+import { kmToMapPx } from '../data/landmasses';
 import { formatGameDate } from '../data/scenarios';
 import i18n from '../i18n';
 import { getBaseName } from '../i18n/helpers';
@@ -78,7 +79,7 @@ export interface AirborneOperationResult {
   effect?: StrikeVisualEffect;
 }
 
-const HOSTILE_INTERCEPT_RADIUS_PX = 240;
+const HOSTILE_INTERCEPT_RADIUS_PX = kmToMapPx(1050);
 
 /**
  * Estimates interception + weather + AA risk (0..65%) for an airlift or airborne sortie.
@@ -95,7 +96,7 @@ export function estimateAirliftRisk(
 
   let enemyFighters = 0;
   for (const b of Object.values(state.bases)) {
-    if (!isHostile(b.faction, fromBase.faction, state.scenarioId)) continue;
+    if (!isHostile(b.faction, fromBase.faction, state.scenarioId, state.warPairs)) continue;
     if (b.landFighters <= 0) continue;
     const dMid = getDistance(b.x, b.y, midX, midY);
     const dTo = getDistance(b.x, b.y, toBase.x, toBase.y);
@@ -156,7 +157,7 @@ export function getAirliftPlan(
   const usedTransports = desired - rem;
   const fuelCost =
     usedTransports > 0
-      ? Math.max(8, Math.round(usedTransports * (0.9 + distPx / 260)))
+      ? Math.max(8, Math.round(usedTransports * (0.9 + distPx / 85)))
       : 0;
 
   return {
@@ -530,7 +531,7 @@ export function executeAirborneOperation(
   if (rawFrom.airfieldLevel < 1) return fail('NO_AIRFIELD');
 
   const isFriendlyTarget = rawTo.faction === div.faction;
-  const isHostileTarget = isHostile(rawTo.faction, div.faction, state.scenarioId);
+  const isHostileTarget = isHostile(rawTo.faction, div.faction, state.scenarioId, state.warPairs);
   if (!isFriendlyTarget && !isHostileTarget) return fail('INVALID_TARGET');
 
   const fState = state.factions[div.faction];
@@ -549,7 +550,7 @@ export function executeAirborneOperation(
     return fail('INSUFFICIENT_TRANSPORTS');
   }
 
-  const fuelCost = Math.max(20, Math.round(stats.activeCount * 22 + distPx * 0.12));
+  const fuelCost = Math.max(20, Math.round(stats.activeCount * 22 + distPx * 0.38));
   if (from.fuel < fuelCost) {
     return fail('NO_FUEL');
   }

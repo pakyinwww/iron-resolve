@@ -246,16 +246,16 @@ describe('Unified Aircraft Hangar, Ferry, AO Transport & Sortie Composition', ()
       fleetId: 'fleet_mix',
       baseId: null,
     });
-    // Mix short-range D3A (165px) + long-range D4Y (202px)
+    // Mix short-range D3A (740km = 51px) + long-range D4Y (920km = 63px)
     cv.airWing = {
       fighters: 15,
       diveBombers: 25,
       torpedoBombers: 0,
       maxCapacity: 72,
       stock: {
-        ijn_a6m2: 15, // 200px
-        ijn_d3a: 15, // 165px
-        ijn_d4y: 10, // 202px
+        ijn_a6m2: 15, // 920km = 63px
+        ijn_d3a: 15, // 740km = 51px
+        ijn_d4y: 10, // 920km = 63px
       },
     };
     const enemyBase = Object.values(state.bases).find((b) => b.faction === 'USN')!;
@@ -269,8 +269,8 @@ describe('Unified Aircraft Hangar, Ferry, AO Transport & Sortie Composition', ()
       baseId: null,
       originBaseId: 'kure',
       targetBaseId: null,
-      // Place 185px away: beyond D3A (165px), within D4Y (202px) and A6M2 (200px)
-      x: enemyBase.x - 185,
+      // Place 58px (~840km) away: beyond D3A (51px), within D4Y (63px) and A6M2 (63px)
+      x: enemyBase.x - 58,
       y: enemyBase.y,
       progress: 0,
       route: [],
@@ -286,7 +286,7 @@ describe('Unified Aircraft Hangar, Ferry, AO Transport & Sortie Composition', ()
     };
 
     const autoSortie = composeSortiePackage(mixFleet, nextState.ships, ['air_1'], 'ALL', {
-      targetDistPx: 185,
+      targetDistPx: 58,
     });
     // D3A excluded, D4Y + A6M2 included!
     expect(autoSortie.stock['ijn_d3a']).toBeUndefined();

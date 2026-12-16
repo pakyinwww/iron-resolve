@@ -5,6 +5,7 @@ import {
   refillCarrierFromBaseHangar,
   syncBaseAircraftCounts,
 } from '../../data/aircraft';
+import { kmToMapPx } from '../../data/landmasses';
 import { createRegiment } from '../../data/regiments';
 import { createInitialGameState } from '../../data/scenarios';
 import { ALL_FACTIONS, ArmyDivision } from '../../types/game';
@@ -24,7 +25,8 @@ describe('Air Transport (A/B) & Paratroopers (C)', () => {
       expect(models.length).toBeGreaterThanOrEqual(1);
       for (const m of models) {
         expect(m.cargoCapacity).toBeGreaterThan(0);
-        expect(m.combatRadiusPx).toBeGreaterThan(150);
+        expect(m.combatRadiusPx).toBe(kmToMapPx(m.combatRadiusKm));
+        expect(m.combatRadiusPx).toBeGreaterThanOrEqual(kmToMapPx(1000));
       }
     }
   });
@@ -241,8 +243,8 @@ describe('Air Transport (A/B) & Paratroopers (C)', () => {
     const hostileTarget = Object.values(state.bases).find((b) => b.faction === 'RN')!;
     state.bases[hostileTarget.id] = {
       ...hostileTarget,
-      x: state.bases.berlin.x + 80,
-      y: state.bases.berlin.y + 40,
+      x: state.bases.berlin.x + 50,
+      y: state.bases.berlin.y + 30,
       landFighters: 0,
     };
     // Clear any defenders at that hostile base

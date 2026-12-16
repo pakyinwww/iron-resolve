@@ -197,7 +197,8 @@ export function resolveDivisionBattle(
   bases: Record<string, Base>,
   divisions: Record<string, ArmyDivision>,
   regiments: Record<string, Regiment>,
-  scenarioId: string
+  scenarioId: string,
+  warPairs?: string[]
 ): DivisionBattleOutcome {
   const terrainMeta = TERRAIN_META[terrain];
   const atkRegs = attacker.regimentIds
@@ -207,7 +208,7 @@ export function resolveDivisionBattle(
   const defendingDivs = Object.values(divisions).filter(
     (d) =>
       d.baseId === targetBase.id &&
-      isHostile(d.faction, attacker.faction, scenarioId) &&
+      isHostile(d.faction, attacker.faction, scenarioId, warPairs) &&
       d.regimentIds.some((id) => regiments[id]?.status === 'ACTIVE')
   );
 
@@ -402,6 +403,7 @@ export function stepArmyDaily(params: {
   dateStr: string;
   playerFaction: Faction;
   scenarioId: string;
+  warPairs?: string[];
   bases: Record<string, Base>;
   landLineStates: Record<string, LandLineState>;
   regiments: Record<string, Regiment>;
@@ -411,6 +413,7 @@ export function stepArmyDaily(params: {
   const {
     playerFaction,
     scenarioId,
+    warPairs,
     bases,
     landLineStates,
     regiments,
@@ -568,7 +571,7 @@ export function stepArmyDaily(params: {
         div.route.shift();
         div.activeLineId = null;
 
-        if (isHostile(nextBase.faction, div.faction, scenarioId)) {
+        if (isHostile(nextBase.faction, div.faction, scenarioId, warPairs)) {
           const outcome = resolveDivisionBattle(
             div,
             nextBase,
@@ -576,7 +579,8 @@ export function stepArmyDaily(params: {
             bases,
             divisions,
             regiments,
-            scenarioId
+            scenarioId,
+            warPairs
           );
           if (div.faction === playerFaction || nextBase.faction === playerFaction) {
             const bName = getBaseName(nextBase);
