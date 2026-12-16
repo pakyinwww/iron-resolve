@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Crosshair, Navigation, Plane, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { isBomberRole, isFighterRole } from '../../data/aircraft';
 import { AircraftModel, AircraftStock } from '../../types/game';
 
 export interface EligibleAircraftEntry {
@@ -68,7 +69,7 @@ export const BaseAircraftPickerModal: React.FC<BaseAircraftPickerModalProps> = (
   const selectedBombers = useMemo(() => {
     let sum = 0;
     for (const e of entries) {
-      if (e.model.role === 'DIVE_BOMBER' || e.model.role === 'TORPEDO_BOMBER') {
+      if (isBomberRole(e.model.role)) {
         sum += counts[e.model.id] ?? 0;
       }
     }
@@ -78,7 +79,7 @@ export const BaseAircraftPickerModal: React.FC<BaseAircraftPickerModalProps> = (
   const selectedFighters = useMemo(() => {
     let sum = 0;
     for (const e of entries) {
-      if (e.model.role === 'FIGHTER') {
+      if (isFighterRole(e.model.role)) {
         sum += counts[e.model.id] ?? 0;
       }
     }
@@ -122,6 +123,14 @@ export const BaseAircraftPickerModal: React.FC<BaseAircraftPickerModalProps> = (
         return t('panels.hangar.roleDive');
       case 'TORPEDO_BOMBER':
         return t('panels.hangar.roleTorpedo');
+      case 'LAND_FIGHTER':
+        return t('panels.hangar.roleLandFighter');
+      case 'LAND_BOMBER':
+        return t('panels.hangar.roleLandBomber');
+      case 'ARMY_FIGHTER':
+        return t('panels.hangar.roleArmyFighter');
+      case 'ARMY_BOMBER':
+        return t('panels.hangar.roleArmyBomber');
       case 'TRANSPORT':
         return t('panels.hangar.roleTransport');
       default:
@@ -137,6 +146,14 @@ export const BaseAircraftPickerModal: React.FC<BaseAircraftPickerModalProps> = (
         return 'bg-[#f59e0b]/20 text-[#fcd34d] border-[#f59e0b]/40';
       case 'TORPEDO_BOMBER':
         return 'bg-[#ef4444]/20 text-[#fca5a5] border-[#ef4444]/40';
+      case 'LAND_FIGHTER':
+        return 'bg-[#06b6d4]/20 text-[#67e8f9] border-[#06b6d4]/40';
+      case 'LAND_BOMBER':
+        return 'bg-[#f97316]/20 text-[#fdba74] border-[#f97316]/40';
+      case 'ARMY_FIGHTER':
+        return 'bg-[#84cc16]/20 text-[#bef264] border-[#84cc16]/40';
+      case 'ARMY_BOMBER':
+        return 'bg-[#eab308]/20 text-[#fef08a] border-[#eab308]/40';
       case 'TRANSPORT':
         return 'bg-[#10b981]/20 text-[#6ee7b7] border-[#10b981]/40';
       default:

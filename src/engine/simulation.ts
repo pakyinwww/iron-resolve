@@ -1108,12 +1108,16 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
       const indLv = prodBase.industryLevel ?? 1;
       const eligible = aiUnlockedModels.filter((m) => getAircraftRequiredIndustryLevel(m) <= indLv);
       if (eligible.length > 0) {
-        // Rotate between Fighter, Dive Bomber, Torpedo Bomber using latest unlocked per role
-        const roleOrder: Array<'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER'> = [
-          'FIGHTER',
-          'DIVE_BOMBER',
-          'TORPEDO_BOMBER',
-        ];
+        // Inland bases produce Army aircraft; coastal bases rotate carrier + land-based naval aircraft
+        const isInlandBase =
+          prodBase.portLevel === 0 ||
+          prodBase.baseType === 'INLAND_CITY' ||
+          prodBase.baseType === 'STRONGPOINT';
+        const roleOrder: Array<
+          'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER' | 'LAND_FIGHTER' | 'LAND_BOMBER' | 'ARMY_FIGHTER' | 'ARMY_BOMBER'
+        > = isInlandBase
+          ? ['ARMY_FIGHTER', 'ARMY_BOMBER']
+          : ['FIGHTER', 'DIVE_BOMBER', 'TORPEDO_BOMBER', 'LAND_FIGHTER', 'LAND_BOMBER'];
         const desiredRole = roleOrder[Math.floor(state.dayCount / 8) % roleOrder.length];
         const roleModels = eligible
           .filter((m) => m.role === desiredRole)

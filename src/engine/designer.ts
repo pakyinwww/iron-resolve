@@ -357,6 +357,30 @@ export const AIRCRAFT_ROLE_BASE_SPECS: Record<AircraftRole, AircraftRoleBaseSpec
     attackPower: 1.0,
     designFeeBase: 720,
   },
+  LAND_FIGHTER: {
+    combatRadiusKm: 760,
+    combatRadiusPx: kmToMapPx(760),
+    attackPower: 1.02,
+    designFeeBase: 680,
+  },
+  LAND_BOMBER: {
+    combatRadiusKm: 1320,
+    combatRadiusPx: kmToMapPx(1320),
+    attackPower: 1.08,
+    designFeeBase: 820,
+  },
+  ARMY_FIGHTER: {
+    combatRadiusKm: 800,
+    combatRadiusPx: kmToMapPx(800),
+    attackPower: 1.02,
+    designFeeBase: 660,
+  },
+  ARMY_BOMBER: {
+    combatRadiusKm: 1480,
+    combatRadiusPx: kmToMapPx(1480),
+    attackPower: 1.12,
+    designFeeBase: 860,
+  },
   SEAPLANE: {
     combatRadiusKm: 600,
     combatRadiusPx: kmToMapPx(600),

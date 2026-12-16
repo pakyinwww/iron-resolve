@@ -436,7 +436,16 @@ export interface Fleet {
   lastAirstrikeDay?: number;
 }
 
-export type AircraftRole = 'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER' | 'SEAPLANE' | 'TRANSPORT';
+export type AircraftRole =
+  | 'FIGHTER'
+  | 'DIVE_BOMBER'
+  | 'TORPEDO_BOMBER'
+  | 'LAND_FIGHTER'
+  | 'LAND_BOMBER'
+  | 'ARMY_FIGHTER'
+  | 'ARMY_BOMBER'
+  | 'SEAPLANE'
+  | 'TRANSPORT';
 
 export type AirstrikeMode = 'ALL' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER';
 

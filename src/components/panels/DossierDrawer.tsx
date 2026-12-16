@@ -34,6 +34,7 @@ import {
   getFleetAirGroupInfo,
   getFleetCombatAircraftStock,
   getFleetTransportAircraftCapacity,
+  isCarrierCapableRole,
 } from '../../data/aircraft';
 import { estimateRouteDays, findSeaRoute } from '../../engine/pathfinding';
 import { LAND_LINES } from '../../engine/landTransport';
@@ -1645,7 +1646,13 @@ const FleetPanel: React.FC = () => {
                   const cvTotal = getAircraftStockTotal(cvStock);
                   const allModelIds = Array.from(
                     new Set([...Object.keys(cvStock), ...Object.keys(baseStock)])
-                  ).filter((mid) => (cvStock[mid] ?? 0) > 0 || (baseStock[mid] ?? 0) > 0);
+                  ).filter((mid) => {
+                    const onShip = cvStock[mid] ?? 0;
+                    const inBase = baseStock[mid] ?? 0;
+                    if (onShip <= 0 && inBase <= 0) return false;
+                    const m = findAircraftModel(mid, facState?.customAircraftModels);
+                    return Boolean(m && (onShip > 0 || isCarrierCapableRole(m.role)));
+                  });
 
                   return (
                     <div key={cv.id} className="rounded border border-[#2d6a9f]/30 bg-white p-2">

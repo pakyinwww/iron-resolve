@@ -56,6 +56,10 @@ const ALL_AIRCRAFT_ROLES: AircraftRole[] = [
   'FIGHTER',
   'DIVE_BOMBER',
   'TORPEDO_BOMBER',
+  'LAND_FIGHTER',
+  'LAND_BOMBER',
+  'ARMY_FIGHTER',
+  'ARMY_BOMBER',
   'SEAPLANE',
 ];
 const ALL_TANK_CHASSIS: TankChassisClass[] = ['LIGHT', 'MEDIUM', 'HEAVY', 'SUPER_HEAVY'];

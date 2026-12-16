@@ -17,6 +17,8 @@ import {
   getAircraftUnitCost,
   getBaseMaxAircraft,
   getUnlockedAircraftModels,
+  isCarrierCapableRole,
+  isLandOnlyRole,
 } from '../../data/aircraft';
 import { ALL_REGIMENT_TYPES, REGIMENT_SPECS } from '../../data/regiments';
 import { SHIP_BLUEPRINTS } from '../../data/ships';
@@ -57,6 +59,9 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
   const buildCustomTankRegiment = useGameStore((s) => s.buildCustomTankRegiment);
 
   const [tab, setTab] = useState<ProductionTab>(base.portLevel >= 2 ? 'SHIPYARD' : 'SUPPLIES');
+  const [aircraftFilter, setAircraftFilter] = useState<
+    'ALL' | 'CARRIER' | 'LAND' | 'ARMY' | 'TRANSPORT'
+  >('ALL');
   const [customShipName, setCustomShipName] = useState('');
   const [ferryModelId, setFerryModelId] = useState<string>('');
   const [ferryTargetId, setFerryTargetId] = useState<string>('');
@@ -349,14 +354,61 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
             : (reachableFriendlyBases[0]?.base.id ?? '');
         const activeFerryTarget = reachableFriendlyBases.find((r) => r.base.id === activeFerryTargetId);
 
-        const roleLabel = (role: string) =>
-          role === 'FIGHTER'
-            ? t('panels.hangar.roleFighter')
-            : role === 'DIVE_BOMBER'
-              ? t('panels.hangar.roleDive')
-              : role === 'TRANSPORT'
-                ? t('panels.hangar.roleTransport')
-                : t('panels.hangar.roleTorpedo');
+        const roleLabel = (role: string) => {
+          switch (role) {
+            case 'FIGHTER':
+              return t('panels.hangar.roleFighter');
+            case 'DIVE_BOMBER':
+              return t('panels.hangar.roleDive');
+            case 'TORPEDO_BOMBER':
+              return t('panels.hangar.roleTorpedo');
+            case 'LAND_FIGHTER':
+              return t('panels.hangar.roleLandFighter');
+            case 'LAND_BOMBER':
+              return t('panels.hangar.roleLandBomber');
+            case 'ARMY_FIGHTER':
+              return t('panels.hangar.roleArmyFighter');
+            case 'ARMY_BOMBER':
+              return t('panels.hangar.roleArmyBomber');
+            case 'TRANSPORT':
+              return t('panels.hangar.roleTransport');
+            default:
+              return role;
+          }
+        };
+
+        const roleBadgeStyle = (role: string) => {
+          if (role === 'LAND_FIGHTER' || role === 'LAND_BOMBER') {
+            return 'bg-[#0f4c5c] text-[#a5f3fc]';
+          }
+          if (role === 'ARMY_FIGHTER' || role === 'ARMY_BOMBER') {
+            return 'bg-[#3f5228] text-[#e9f5be]';
+          }
+          if (role === 'TRANSPORT') {
+            return 'bg-[#0369a1] text-[#e0f2fe]';
+          }
+          return 'bg-[#102136] text-[#f3d286]';
+        };
+
+        const filteredModels = unlockedModels.filter((m) => {
+          if (aircraftFilter === 'ALL') return true;
+          if (aircraftFilter === 'CARRIER') return isCarrierCapableRole(m.role);
+          if (aircraftFilter === 'LAND') return m.role === 'LAND_FIGHTER' || m.role === 'LAND_BOMBER';
+          if (aircraftFilter === 'ARMY') return m.role === 'ARMY_FIGHTER' || m.role === 'ARMY_BOMBER';
+          if (aircraftFilter === 'TRANSPORT') return m.role === 'TRANSPORT';
+          return true;
+        });
+
+        const filterPills: Array<{
+          id: 'ALL' | 'CARRIER' | 'LAND' | 'ARMY' | 'TRANSPORT';
+          label: string;
+        }> = [
+          { id: 'ALL', label: t('panels.hangar.filterAll') },
+          { id: 'CARRIER', label: t('panels.hangar.filterCarrier') },
+          { id: 'LAND', label: t('panels.hangar.filterLand') },
+          { id: 'ARMY', label: t('panels.hangar.filterArmy') },
+          { id: 'TRANSPORT', label: t('panels.hangar.filterTransport') },
+        ];
 
         return (
           <div className="space-y-2.5">
@@ -468,9 +520,30 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
               </div>
             )}
 
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap gap-1">
+              {filterPills.map((fp) => {
+                const active = aircraftFilter === fp.id;
+                return (
+                  <button
+                    key={fp.id}
+                    type="button"
+                    onClick={() => setAircraftFilter(fp.id)}
+                    className={`rounded border px-2 py-0.5 text-[9px] font-bold transition-colors ${
+                      active
+                        ? 'border-[#102136] bg-[#102136] text-[#f5d57a]'
+                        : 'border-[#8c6d3f]/40 bg-[#fffaf0] text-[#453a2c] hover:bg-[#efe4cc]'
+                    }`}
+                  >
+                    {fp.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Per-Model Instant Production */}
             <div className="space-y-1.5">
-              {unlockedModels.map((model) => {
+              {filteredModels.map((model) => {
                 const reqInd = getAircraftRequiredIndustryLevel(model);
                 const hasAirfield = base.airfieldLevel >= 1;
                 const hasInd = industryLv >= reqInd;
@@ -498,12 +571,21 @@ export const BaseProductionPanel: React.FC<BaseProductionPanelProps> = ({ base }
                   >
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1 font-bold text-[#102136]">
-                        <span className="rounded bg-[#102136] px-1 py-0.5 font-mono text-[8px] text-[#f3d286]">
+                        <span
+                          className={`rounded px-1 py-0.5 font-mono text-[8px] ${roleBadgeStyle(
+                            model.role
+                          )}`}
+                        >
                           {roleLabel(model.role)}
                         </span>
                         <span className="truncate text-[11px]">
                           {isEn ? model.englishName : model.name}
                         </span>
+                        {isLandOnlyRole(model.role) && model.role !== 'TRANSPORT' && (
+                          <span className="rounded bg-[#5e4d36]/15 px-1 py-0.5 text-[8px] font-semibold text-[#5e4d36]">
+                            {t('panels.hangar.landOnlyTag')}
+                          </span>
+                        )}
                         {curInBase > 0 && (
                           <span className="rounded bg-[#3a6b4c]/15 px-1 py-0.5 font-mono text-[9px] text-[#1f5132]">
                             ×{curInBase}

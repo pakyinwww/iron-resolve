@@ -802,6 +802,1064 @@ const RAW_AIRCRAFT_MODELS: AircraftModel[] = [
     requiredTechId: 'air_2',
   },
 
+  // ================= LAND-BASED NAVAL AIRCRAFT (基地航空隊：局地戰機 / 陸上攻擊機) =================
+  // IJN
+  {
+    id: 'ijn_j2m',
+    name: '雷電局地戰機 (J2M)',
+    englishName: 'J2M Raiden',
+    faction: 'IJN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 760,
+    combatRadiusPx: 168,
+    attackPower: 1.08,
+  },
+  {
+    id: 'ijn_n1k2',
+    name: '紫電改局地戰機 (N1K2-J)',
+    englishName: 'N1K2-J Shiden-Kai',
+    faction: 'IJN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 920,
+    combatRadiusPx: 202,
+    attackPower: 1.3,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ijn_j7w',
+    name: '震電局地戰機 (J7W)',
+    englishName: 'J7W Shinden',
+    faction: 'IJN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1150,
+    combatRadiusPx: 252,
+    attackPower: 1.54,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'ijn_g4m',
+    name: '一式陸上攻擊機 (G4M)',
+    englishName: 'G4M Betty',
+    faction: 'IJN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1450,
+    combatRadiusPx: 318,
+    attackPower: 1.12,
+  },
+  {
+    id: 'ijn_p1y',
+    name: '銀河陸上爆擊機 (P1Y)',
+    englishName: 'P1Y Ginga',
+    faction: 'IJN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1650,
+    combatRadiusPx: 362,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ijn_g8n',
+    name: '連山重型陸攻 (G8N)',
+    englishName: 'G8N Renzan',
+    faction: 'IJN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 2100,
+    combatRadiusPx: 460,
+    attackPower: 1.54,
+    requiredTechId: 'air_2',
+  },
+
+  // USN
+  {
+    id: 'usn_f4u',
+    name: 'F4U 海盜式 (陸基型)',
+    englishName: 'F4U-1 Corsair (Land)',
+    faction: 'USN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 840,
+    combatRadiusPx: 186,
+    attackPower: 1.1,
+  },
+  {
+    id: 'usn_f7f',
+    name: 'F7F 虎貓重戰機',
+    englishName: 'F7F Tigercat',
+    faction: 'USN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1080,
+    combatRadiusPx: 238,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'usn_f84',
+    name: 'F-84 雷霆噴射 (岸基)',
+    englishName: 'F-84 Thunderjet',
+    faction: 'USN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1320,
+    combatRadiusPx: 290,
+    attackPower: 1.54,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'usn_pv1',
+    name: 'PV-1 文圖拉反艦機',
+    englishName: 'PV-1 Ventura',
+    faction: 'USN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1320,
+    combatRadiusPx: 290,
+    attackPower: 1.1,
+  },
+  {
+    id: 'usn_pb4y2',
+    name: 'PB4Y-2 私掠者陸攻',
+    englishName: 'PB4Y-2 Privateer',
+    faction: 'USN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1780,
+    combatRadiusPx: 390,
+    attackPower: 1.34,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'usn_p2v',
+    name: 'P2V 海王星巡邏轟炸機',
+    englishName: 'P2V Neptune',
+    faction: 'USN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 2200,
+    combatRadiusPx: 482,
+    attackPower: 1.55,
+    requiredTechId: 'air_2',
+  },
+
+  // RN
+  {
+    id: 'rn_beaufighter',
+    name: '英俊戰士重戰機 (Beaufighter)',
+    englishName: 'Bristol Beaufighter',
+    faction: 'RN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 960,
+    combatRadiusPx: 212,
+    attackPower: 1.08,
+  },
+  {
+    id: 'rn_mosquito_f',
+    name: '蚊式重型戰機 (Mosquito NF)',
+    englishName: 'De Havilland Mosquito NF',
+    faction: 'RN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1180,
+    combatRadiusPx: 260,
+    attackPower: 1.3,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rn_meteor',
+    name: '流星噴射戰機 (Meteor)',
+    englishName: 'Gloster Meteor',
+    faction: 'RN',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1220,
+    combatRadiusPx: 268,
+    attackPower: 1.5,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'rn_beaufort',
+    name: '博福特魚雷陸攻 (Beaufort)',
+    englishName: 'Bristol Beaufort',
+    faction: 'RN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1240,
+    combatRadiusPx: 272,
+    attackPower: 1.08,
+  },
+  {
+    id: 'rn_mosquito_b',
+    name: '蚊式快速轟炸機 (Mosquito FB)',
+    englishName: 'De Havilland Mosquito FB',
+    faction: 'RN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1560,
+    combatRadiusPx: 342,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rn_lincoln_mr',
+    name: '林肯長程海轟 (Lincoln MR)',
+    englishName: 'Avro Lincoln MR',
+    faction: 'RN',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 2150,
+    combatRadiusPx: 472,
+    attackPower: 1.52,
+    requiredTechId: 'air_2',
+  },
+
+  // KMS
+  {
+    id: 'kms_bf110',
+    name: 'Bf 110G 驅逐戰機',
+    englishName: 'Bf 110G Zerstörer',
+    faction: 'KMS',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 900,
+    combatRadiusPx: 198,
+    attackPower: 1.06,
+  },
+  {
+    id: 'kms_fw190a',
+    name: 'Fw 190A 百舌鳥 (岸基)',
+    englishName: 'Fw 190A-8',
+    faction: 'KMS',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 960,
+    combatRadiusPx: 212,
+    attackPower: 1.3,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'kms_ta152',
+    name: 'Ta 152H 高空截擊機',
+    englishName: 'Ta 152H',
+    faction: 'KMS',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1240,
+    combatRadiusPx: 272,
+    attackPower: 1.52,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'kms_fw200',
+    name: 'Fw 200 禿鷹反艦機',
+    englishName: 'Fw 200 Condor',
+    faction: 'KMS',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1620,
+    combatRadiusPx: 356,
+    attackPower: 1.1,
+  },
+  {
+    id: 'kms_do217',
+    name: 'Do 217 導引彈陸攻',
+    englishName: 'Do 217K',
+    faction: 'KMS',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1680,
+    combatRadiusPx: 368,
+    attackPower: 1.34,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'kms_he177',
+    name: 'He 177 獅鷲反艦重轟',
+    englishName: 'He 177 Greif',
+    faction: 'KMS',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 2180,
+    combatRadiusPx: 478,
+    attackPower: 1.56,
+    requiredTechId: 'air_2',
+  },
+
+  // USSR
+  {
+    id: 'ussr_yak1',
+    name: 'Yak-1B 海航陸基戰機',
+    englishName: 'Yak-1B VMF',
+    faction: 'USSR',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 760,
+    combatRadiusPx: 168,
+    attackPower: 1.04,
+  },
+  {
+    id: 'ussr_la5fn',
+    name: 'La-5FN 陸基戰機',
+    englishName: 'La-5FN',
+    faction: 'USSR',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 920,
+    combatRadiusPx: 202,
+    attackPower: 1.28,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ussr_yak15',
+    name: 'Yak-15 陸基噴射戰機',
+    englishName: 'Yak-15',
+    faction: 'USSR',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1180,
+    combatRadiusPx: 260,
+    attackPower: 1.48,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'ussr_db3f',
+    name: 'DB-3F 遠程魚雷陸攻',
+    englishName: 'DB-3F / Il-4 VMF',
+    faction: 'USSR',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1420,
+    combatRadiusPx: 312,
+    attackPower: 1.1,
+  },
+  {
+    id: 'ussr_a20g',
+    name: 'A-20G 海航反艦陸攻',
+    englishName: 'A-20G VMF',
+    faction: 'USSR',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1560,
+    combatRadiusPx: 342,
+    attackPower: 1.3,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ussr_tu2_mr',
+    name: 'Tu-2S 海航反艦轟炸機',
+    englishName: 'Tu-2S VMF',
+    faction: 'USSR',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1880,
+    combatRadiusPx: 412,
+    attackPower: 1.5,
+    requiredTechId: 'air_2',
+  },
+
+  // RM
+  {
+    id: 'rm_g50',
+    name: 'G.50 箭式岸基戰機',
+    englishName: 'Fiat G.50 Freccia',
+    faction: 'RM',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 740,
+    combatRadiusPx: 164,
+    attackPower: 1.02,
+  },
+  {
+    id: 'rm_g55',
+    name: 'G.55 半人馬戰機',
+    englishName: 'Fiat G.55 Centauro',
+    faction: 'RM',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 980,
+    combatRadiusPx: 216,
+    attackPower: 1.3,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rm_g80',
+    name: 'G.80 噴射岸基戰機',
+    englishName: 'Fiat G.80 Jet',
+    faction: 'RM',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1200,
+    combatRadiusPx: 264,
+    attackPower: 1.48,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'rm_sm79_land',
+    name: 'SM.79 岸基魚雷陸攻',
+    englishName: 'SM.79 Sparviero (Land)',
+    faction: 'RM',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1340,
+    combatRadiusPx: 294,
+    attackPower: 1.1,
+  },
+  {
+    id: 'rm_cant_z1007',
+    name: 'Z.1007 翠鳥陸攻',
+    englishName: 'CANT Z.1007 Alcione',
+    faction: 'RM',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1560,
+    combatRadiusPx: 342,
+    attackPower: 1.3,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rm_p108b',
+    name: 'P.108B 四發重轟陸攻',
+    englishName: 'Piaggio P.108B',
+    faction: 'RM',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 2050,
+    combatRadiusPx: 450,
+    attackPower: 1.52,
+    requiredTechId: 'air_2',
+  },
+
+  // ROC
+  {
+    id: 'roc_hawk75',
+    name: '霍克 75 岸基防空戰機',
+    englishName: 'Curtiss Hawk 75',
+    faction: 'ROC',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 780,
+    combatRadiusPx: 172,
+    attackPower: 1.02,
+  },
+  {
+    id: 'roc_p47',
+    name: 'P-47 雷霆式 (國軍陸基)',
+    englishName: 'P-47 Thunderbolt ROCAF',
+    faction: 'ROC',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1040,
+    combatRadiusPx: 228,
+    attackPower: 1.3,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'roc_f84',
+    name: 'F-84 雷霆噴射 (國軍)',
+    englishName: 'F-84 Thunderjet ROCAF',
+    faction: 'ROC',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1280,
+    combatRadiusPx: 280,
+    attackPower: 1.52,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'roc_a29',
+    name: 'A-29 哈德遜反艦機',
+    englishName: 'Lockheed A-29 Hudson',
+    faction: 'ROC',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1260,
+    combatRadiusPx: 276,
+    attackPower: 1.06,
+  },
+  {
+    id: 'roc_b25_land',
+    name: 'B-25J 陸基反艦機 (國軍)',
+    englishName: 'B-25J Mitchell (Land)',
+    faction: 'ROC',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1540,
+    combatRadiusPx: 338,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'roc_pb4y',
+    name: 'PB4Y-2 遠程海轟 (國軍)',
+    englishName: 'PB4Y-2 Privateer ROCAF',
+    faction: 'ROC',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1960,
+    combatRadiusPx: 430,
+    attackPower: 1.52,
+    requiredTechId: 'air_2',
+  },
+
+  // FRA
+  {
+    id: 'fra_ms406',
+    name: 'MS.406 岸基戰機',
+    englishName: 'Morane-Saulnier MS.406',
+    faction: 'FRA',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 760,
+    combatRadiusPx: 168,
+    attackPower: 1.02,
+  },
+  {
+    id: 'fra_spitfire_ff',
+    name: '噴火式 (自由法國岸基)',
+    englishName: 'Spitfire FAFL',
+    faction: 'FRA',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 960,
+    combatRadiusPx: 212,
+    attackPower: 1.28,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'fra_mystere',
+    name: '神秘式噴射戰機 (Mystère)',
+    englishName: 'Dassault Mystère',
+    faction: 'FRA',
+    role: 'LAND_FIGHTER',
+    combatRadiusKm: 1260,
+    combatRadiusPx: 276,
+    attackPower: 1.52,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'fra_leo451',
+    name: 'LeO 451 陸基轟炸機',
+    englishName: 'Lioré et Olivier LeO 451',
+    faction: 'FRA',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1320,
+    combatRadiusPx: 290,
+    attackPower: 1.08,
+  },
+  {
+    id: 'fra_b26_ff',
+    name: 'B-26 掠奪者反艦機',
+    englishName: 'B-26 Marauder FAFL',
+    faction: 'FRA',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1580,
+    combatRadiusPx: 346,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'fra_pb4y_ff',
+    name: 'PB4Y-2 歐陸海轟',
+    englishName: 'PB4Y-2 Aéronavale',
+    faction: 'FRA',
+    role: 'LAND_BOMBER',
+    combatRadiusKm: 1980,
+    combatRadiusPx: 434,
+    attackPower: 1.52,
+    requiredTechId: 'air_2',
+  },
+
+  // ================= ARMY AIR FORCE (陸軍航空隊：陸軍戰機 / 陸軍重轟炸機) =================
+  // IJN (IJA)
+  {
+    id: 'ijn_ki43',
+    name: '一式戰「隼」 (Ki-43)',
+    englishName: 'Ki-43 Hayabusa',
+    faction: 'IJN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 820,
+    combatRadiusPx: 180,
+    attackPower: 1.02,
+  },
+  {
+    id: 'ijn_ki84',
+    name: '四式戰「疾風」 (Ki-84)',
+    englishName: 'Ki-84 Hayate',
+    faction: 'IJN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1020,
+    combatRadiusPx: 224,
+    attackPower: 1.28,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ijn_ki201',
+    name: '火龍噴射陸戰 (Ki-201)',
+    englishName: 'Ki-201 Karyu',
+    faction: 'IJN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1220,
+    combatRadiusPx: 268,
+    attackPower: 1.5,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'ijn_ki21',
+    name: '九七式重爆 (Ki-21)',
+    englishName: 'Ki-21 Sally',
+    faction: 'IJN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1280,
+    combatRadiusPx: 280,
+    attackPower: 1.08,
+  },
+  {
+    id: 'ijn_ki67',
+    name: '四式重爆「飛龍」 (Ki-67)',
+    englishName: 'Ki-67 Hiryu',
+    faction: 'IJN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1580,
+    combatRadiusPx: 346,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ijn_ki91',
+    name: '試製遠程重爆 (Ki-91)',
+    englishName: 'Ki-91 Heavy Bomber',
+    faction: 'IJN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 2250,
+    combatRadiusPx: 494,
+    attackPower: 1.58,
+    requiredTechId: 'air_2',
+  },
+
+  // USN (USAAF)
+  {
+    id: 'usn_p38',
+    name: 'P-38 閃電式陸航戰機',
+    englishName: 'P-38 Lightning',
+    faction: 'USN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1050,
+    combatRadiusPx: 230,
+    attackPower: 1.08,
+  },
+  {
+    id: 'usn_p51d',
+    name: 'P-51D 野馬式戰機',
+    englishName: 'P-51D Mustang',
+    faction: 'USN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1350,
+    combatRadiusPx: 296,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'usn_p80_aaf',
+    name: 'P-80 流星陸航噴射',
+    englishName: 'P-80 Shooting Star (USAAF)',
+    faction: 'USN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1380,
+    combatRadiusPx: 302,
+    attackPower: 1.52,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'usn_b17',
+    name: 'B-17 空中堡壘重轟',
+    englishName: 'B-17 Flying Fortress',
+    faction: 'USN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1650,
+    combatRadiusPx: 362,
+    attackPower: 1.18,
+  },
+  {
+    id: 'usn_b24',
+    name: 'B-24 解放者重轟',
+    englishName: 'B-24 Liberator',
+    faction: 'USN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1920,
+    combatRadiusPx: 420,
+    attackPower: 1.36,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'usn_b29',
+    name: 'B-29 超級堡壘戰略重轟',
+    englishName: 'B-29 Superfortress',
+    faction: 'USN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 2650,
+    combatRadiusPx: 580,
+    attackPower: 1.66,
+    requiredTechId: 'air_2',
+  },
+
+  // RN (RAF)
+  {
+    id: 'rn_spitfire',
+    name: '噴火式戰機 (Spitfire)',
+    englishName: 'Spitfire Mk.V',
+    faction: 'RN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 760,
+    combatRadiusPx: 168,
+    attackPower: 1.08,
+  },
+  {
+    id: 'rn_tempest',
+    name: '暴風式戰機 (Tempest)',
+    englishName: 'Hawker Tempest',
+    faction: 'RN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 980,
+    combatRadiusPx: 216,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rn_vampire_raf',
+    name: '吸血鬼陸基噴射 (Vampire)',
+    englishName: 'De Havilland Vampire FB',
+    faction: 'RN',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1240,
+    combatRadiusPx: 272,
+    attackPower: 1.5,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'rn_wellington',
+    name: '威靈頓轟炸機 (Wellington)',
+    englishName: 'Vickers Wellington',
+    faction: 'RN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1420,
+    combatRadiusPx: 312,
+    attackPower: 1.12,
+  },
+  {
+    id: 'rn_lancaster',
+    name: '蘭開斯特重轟 (Lancaster)',
+    englishName: 'Avro Lancaster',
+    faction: 'RN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1880,
+    combatRadiusPx: 412,
+    attackPower: 1.38,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rn_lincoln',
+    name: '林肯戰略重轟 (Lincoln)',
+    englishName: 'Avro Lincoln',
+    faction: 'RN',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 2350,
+    combatRadiusPx: 515,
+    attackPower: 1.58,
+    requiredTechId: 'air_2',
+  },
+
+  // KMS (Luftwaffe)
+  {
+    id: 'kms_bf109g',
+    name: 'Bf 109G 古斯塔夫戰機',
+    englishName: 'Bf 109G-6',
+    faction: 'KMS',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 800,
+    combatRadiusPx: 176,
+    attackPower: 1.08,
+  },
+  {
+    id: 'kms_fw190d',
+    name: 'Fw 190D 長鼻百舌鳥',
+    englishName: 'Fw 190D-9',
+    faction: 'KMS',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1020,
+    combatRadiusPx: 224,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'kms_me262',
+    name: 'Me 262 燕式噴射戰機',
+    englishName: 'Me 262 Schwalbe',
+    faction: 'KMS',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1260,
+    combatRadiusPx: 276,
+    attackPower: 1.56,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'kms_he111',
+    name: 'He 111 中型轟炸機',
+    englishName: 'He 111H',
+    faction: 'KMS',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1340,
+    combatRadiusPx: 294,
+    attackPower: 1.1,
+  },
+  {
+    id: 'kms_ju88',
+    name: 'Ju 88 萬能轟炸機',
+    englishName: 'Ju 88A',
+    faction: 'KMS',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1580,
+    combatRadiusPx: 346,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'kms_ju288',
+    name: 'Ju 288 遠程重轟',
+    englishName: 'Ju 288C',
+    faction: 'KMS',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 2120,
+    combatRadiusPx: 465,
+    attackPower: 1.54,
+    requiredTechId: 'air_2',
+  },
+
+  // USSR (VVS)
+  {
+    id: 'ussr_yak3',
+    name: 'Yak-3 紅軍主力戰機',
+    englishName: 'Yak-3',
+    faction: 'USSR',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 820,
+    combatRadiusPx: 180,
+    attackPower: 1.08,
+  },
+  {
+    id: 'ussr_la7',
+    name: 'La-7 紅軍陸航戰機',
+    englishName: 'La-7',
+    faction: 'USSR',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 980,
+    combatRadiusPx: 216,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ussr_mig9',
+    name: 'MiG-9 陸航噴射戰機',
+    englishName: 'MiG-9',
+    faction: 'USSR',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1240,
+    combatRadiusPx: 272,
+    attackPower: 1.52,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'ussr_il2',
+    name: 'Il-2 史特莫維克強擊機',
+    englishName: 'Il-2 Sturmovik',
+    faction: 'USSR',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 960,
+    combatRadiusPx: 212,
+    attackPower: 1.16,
+  },
+  {
+    id: 'ussr_pe8',
+    name: 'Pe-8 四發戰略重轟',
+    englishName: 'Pe-8',
+    faction: 'USSR',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1920,
+    combatRadiusPx: 420,
+    attackPower: 1.36,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ussr_tu4',
+    name: 'Tu-4 遠程戰略重轟',
+    englishName: 'Tu-4 Bull',
+    faction: 'USSR',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 2500,
+    combatRadiusPx: 548,
+    attackPower: 1.62,
+    requiredTechId: 'air_2',
+  },
+
+  // RM (Regia Aeronautica)
+  {
+    id: 'rm_mc200',
+    name: 'MC.200 閃電陸航戰機',
+    englishName: 'Macchi MC.200 Saetta',
+    faction: 'RM',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 760,
+    combatRadiusPx: 168,
+    attackPower: 1.02,
+  },
+  {
+    id: 'rm_re2005',
+    name: 'Re.2005 射手座戰機',
+    englishName: 'Reggiane Re.2005',
+    faction: 'RM',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 960,
+    combatRadiusPx: 212,
+    attackPower: 1.28,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rm_re2007_land',
+    name: 'Re.2007 陸航噴射戰機',
+    englishName: 'Reggiane Re.2007 (Land)',
+    faction: 'RM',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1220,
+    combatRadiusPx: 268,
+    attackPower: 1.5,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'rm_br20',
+    name: 'BR.20 鸛式轟炸機',
+    englishName: 'Fiat BR.20 Cicogna',
+    faction: 'RM',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1280,
+    combatRadiusPx: 280,
+    attackPower: 1.06,
+  },
+  {
+    id: 'rm_sm84_land',
+    name: 'SM.84 陸航轟炸機',
+    englishName: 'SM.84 Bomber',
+    faction: 'RM',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1520,
+    combatRadiusPx: 334,
+    attackPower: 1.28,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rm_p108_army',
+    name: 'P.108 戰略重轟炸機',
+    englishName: 'Piaggio P.108 Bomber',
+    faction: 'RM',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 2100,
+    combatRadiusPx: 460,
+    attackPower: 1.54,
+    requiredTechId: 'air_2',
+  },
+
+  // ROC (ROCAF)
+  {
+    id: 'roc_i16',
+    name: 'I-16 驅逐機 (國軍空軍)',
+    englishName: 'Polikarpov I-16 ROCAF',
+    faction: 'ROC',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 720,
+    combatRadiusPx: 158,
+    attackPower: 1.0,
+  },
+  {
+    id: 'roc_p51d',
+    name: 'P-51D 野馬式 (中美混合團)',
+    englishName: 'P-51D Mustang CACW',
+    faction: 'ROC',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1320,
+    combatRadiusPx: 290,
+    attackPower: 1.32,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'roc_f86',
+    name: 'F-86 軍刀噴射戰機',
+    englishName: 'F-86 Sabre ROCAF',
+    faction: 'ROC',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1360,
+    combatRadiusPx: 298,
+    attackPower: 1.54,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'roc_b10',
+    name: '馬丁 139WC 轟炸機',
+    englishName: 'Martin B-10 ROCAF',
+    faction: 'ROC',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1240,
+    combatRadiusPx: 272,
+    attackPower: 1.06,
+  },
+  {
+    id: 'roc_b24',
+    name: 'B-24 解放者重轟 (國軍)',
+    englishName: 'B-24 Liberator ROCAF',
+    faction: 'ROC',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1880,
+    combatRadiusPx: 412,
+    attackPower: 1.36,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'roc_b29',
+    name: 'B-29 超級堡壘 (援華重轟)',
+    englishName: 'B-29 Allied China',
+    faction: 'ROC',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 2550,
+    combatRadiusPx: 560,
+    attackPower: 1.62,
+    requiredTechId: 'air_2',
+  },
+
+  // FRA (Armée de l'Air)
+  {
+    id: 'fra_mb152',
+    name: 'MB.152 空軍戰機',
+    englishName: 'Bloch MB.152',
+    faction: 'FRA',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 780,
+    combatRadiusPx: 172,
+    attackPower: 1.04,
+  },
+  {
+    id: 'fra_p51_ff',
+    name: 'P-51D 野馬式 (自由法國)',
+    englishName: 'P-51D FAFL',
+    faction: 'FRA',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1280,
+    combatRadiusPx: 280,
+    attackPower: 1.3,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'fra_ouragan_land',
+    name: 'MD.450 暴風空軍噴射',
+    englishName: 'Dassault Ouragan (Land)',
+    faction: 'FRA',
+    role: 'ARMY_FIGHTER',
+    combatRadiusKm: 1280,
+    combatRadiusPx: 280,
+    attackPower: 1.52,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'fra_farman',
+    name: 'Farman F.222 重轟炸機',
+    englishName: 'Farman F.222',
+    faction: 'FRA',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1440,
+    combatRadiusPx: 316,
+    attackPower: 1.1,
+  },
+  {
+    id: 'fra_halifax_ff',
+    name: '哈利法克斯重轟 (自由法國)',
+    englishName: 'Handley Page Halifax FAFL',
+    faction: 'FRA',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 1820,
+    combatRadiusPx: 400,
+    attackPower: 1.36,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'fra_b17_ff',
+    name: 'B-17 空中堡壘 (歐陸盟軍)',
+    englishName: 'B-17 Allied Europe',
+    faction: 'FRA',
+    role: 'ARMY_BOMBER',
+    combatRadiusKm: 2180,
+    combatRadiusPx: 478,
+    attackPower: 1.56,
+    requiredTechId: 'air_2',
+  },
+
   // ================= SEAPLANES (RECON & ASW ONLY) =================
   {
     id: 'ijn_e13a',
@@ -1172,6 +2230,33 @@ export const AIRCRAFT_MODELS: AircraftModel[] = RAW_AIRCRAFT_MODELS.map((m) => (
   combatRadiusPx: kmToMapPx(m.combatRadiusKm),
 }));
 
+export function isFighterRole(role: AircraftRole): boolean {
+  return role === 'FIGHTER' || role === 'LAND_FIGHTER' || role === 'ARMY_FIGHTER';
+}
+
+export function isBomberRole(role: AircraftRole): boolean {
+  return (
+    role === 'DIVE_BOMBER' ||
+    role === 'TORPEDO_BOMBER' ||
+    role === 'LAND_BOMBER' ||
+    role === 'ARMY_BOMBER'
+  );
+}
+
+export function isCarrierCapableRole(role: AircraftRole): boolean {
+  return role === 'FIGHTER' || role === 'DIVE_BOMBER' || role === 'TORPEDO_BOMBER';
+}
+
+export function isLandOnlyRole(role: AircraftRole): boolean {
+  return (
+    role === 'LAND_FIGHTER' ||
+    role === 'LAND_BOMBER' ||
+    role === 'ARMY_FIGHTER' ||
+    role === 'ARMY_BOMBER' ||
+    role === 'TRANSPORT'
+  );
+}
+
 /**
  * Returns the latest unlocked (or player-adopted custom) aircraft model for a faction & role.
  */
@@ -1406,23 +2491,35 @@ export function getAircraftUnitCost(model: AircraftModel): { funds: number; alum
   const baseFunds =
     model.role === 'FIGHTER'
       ? 36
-      : model.role === 'DIVE_BOMBER'
-        ? 42
-        : model.role === 'TORPEDO_BOMBER'
-          ? 44
-          : model.role === 'TRANSPORT'
-            ? 48
-            : 30;
+      : model.role === 'LAND_FIGHTER' || model.role === 'ARMY_FIGHTER'
+        ? 38
+        : model.role === 'DIVE_BOMBER'
+          ? 42
+          : model.role === 'TORPEDO_BOMBER'
+            ? 44
+            : model.role === 'LAND_BOMBER'
+              ? 52
+              : model.role === 'ARMY_BOMBER'
+                ? 56
+                : model.role === 'TRANSPORT'
+                  ? 48
+                  : 30;
   const baseAlum =
     model.role === 'FIGHTER'
       ? 14
-      : model.role === 'DIVE_BOMBER'
-        ? 17
-        : model.role === 'TORPEDO_BOMBER'
-          ? 18
-          : model.role === 'TRANSPORT'
-            ? 20
-            : 12;
+      : model.role === 'LAND_FIGHTER' || model.role === 'ARMY_FIGHTER'
+        ? 15
+        : model.role === 'DIVE_BOMBER'
+          ? 17
+          : model.role === 'TORPEDO_BOMBER'
+            ? 18
+            : model.role === 'LAND_BOMBER'
+              ? 22
+              : model.role === 'ARMY_BOMBER'
+                ? 24
+                : model.role === 'TRANSPORT'
+                  ? 20
+                  : 12;
 
   let mult = 1.0;
   if (model.isCustom) {
@@ -1450,7 +2547,13 @@ export function getAircraftRequiredIndustryLevel(model: AircraftModel): number {
     if (model.requiredTechId === 'air_1' || model.isCustom) return 2;
     return 1;
   }
-  if (model.requiredTechId === 'air_1' || model.role !== 'FIGHTER' || model.isCustom) return 2;
+  if (
+    model.requiredTechId === 'air_1' ||
+    !isFighterRole(model.role) ||
+    model.isCustom
+  ) {
+    return 2;
+  }
   return 1;
 }
 
@@ -1511,8 +2614,8 @@ export function syncBaseAircraftCounts(
   for (const [mid, cnt] of Object.entries(stock)) {
     const m = findAircraftModel(mid, customModels);
     if (!m) continue;
-    if (m.role === 'FIGHTER') landFighters += cnt;
-    else if (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER') landBombers += cnt;
+    if (isFighterRole(m.role)) landFighters += cnt;
+    else if (isBomberRole(m.role)) landBombers += cnt;
     else if (m.role === 'TRANSPORT') landTransports += cnt;
   }
   return {
@@ -1632,17 +2735,98 @@ export function hydrateBaseAircraftStock(
     return syncBaseAircraftCounts(base, customModels);
   }
   const stock: AircraftStock = {};
+  const isInland =
+    base.portLevel === 0 || base.baseType === 'INLAND_CITY' || base.baseType === 'STRONGPOINT';
+
   if (base.landFighters > 0) {
-    const fm = getActiveAircraftModel(base.faction, 'FIGHTER', completedTechIds, customModels, activeCustomIds);
-    stock[fm.id] = base.landFighters;
+    if (isInland) {
+      const afm = getActiveAircraftModel(
+        base.faction,
+        'ARMY_FIGHTER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      stock[afm.id] = base.landFighters;
+    } else if (base.isHQ) {
+      const cfm = getActiveAircraftModel(
+        base.faction,
+        'FIGHTER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      const lfm = getActiveAircraftModel(
+        base.faction,
+        'LAND_FIGHTER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      const carrierCnt = Math.ceil(base.landFighters * 0.5);
+      const landCnt = base.landFighters - carrierCnt;
+      if (carrierCnt > 0) stock[cfm.id] = (stock[cfm.id] ?? 0) + carrierCnt;
+      if (landCnt > 0) stock[lfm.id] = (stock[lfm.id] ?? 0) + landCnt;
+    } else {
+      const lfm = getActiveAircraftModel(
+        base.faction,
+        'LAND_FIGHTER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      stock[lfm.id] = base.landFighters;
+    }
   }
+
   if (base.landBombers > 0) {
-    const dm = getActiveAircraftModel(base.faction, 'DIVE_BOMBER', completedTechIds, customModels, activeCustomIds);
-    const tm = getActiveAircraftModel(base.faction, 'TORPEDO_BOMBER', completedTechIds, customModels, activeCustomIds);
-    const diveCnt = Math.ceil(base.landBombers * 0.5);
-    const torpCnt = base.landBombers - diveCnt;
-    if (diveCnt > 0) stock[dm.id] = (stock[dm.id] ?? 0) + diveCnt;
-    if (torpCnt > 0) stock[tm.id] = (stock[tm.id] ?? 0) + torpCnt;
+    if (isInland) {
+      const abm = getActiveAircraftModel(
+        base.faction,
+        'ARMY_BOMBER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      stock[abm.id] = (stock[abm.id] ?? 0) + base.landBombers;
+    } else if (base.isHQ) {
+      const lbm = getActiveAircraftModel(
+        base.faction,
+        'LAND_BOMBER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      const dm = getActiveAircraftModel(
+        base.faction,
+        'DIVE_BOMBER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      const tm = getActiveAircraftModel(
+        base.faction,
+        'TORPEDO_BOMBER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      const landCnt = Math.floor(base.landBombers * 0.4);
+      const diveCnt = Math.ceil((base.landBombers - landCnt) * 0.5);
+      const torpCnt = base.landBombers - landCnt - diveCnt;
+      if (landCnt > 0) stock[lbm.id] = (stock[lbm.id] ?? 0) + landCnt;
+      if (diveCnt > 0) stock[dm.id] = (stock[dm.id] ?? 0) + diveCnt;
+      if (torpCnt > 0) stock[tm.id] = (stock[tm.id] ?? 0) + torpCnt;
+    } else {
+      const lbm = getActiveAircraftModel(
+        base.faction,
+        'LAND_BOMBER',
+        completedTechIds,
+        customModels,
+        activeCustomIds
+      );
+      stock[lbm.id] = (stock[lbm.id] ?? 0) + base.landBombers;
+    }
   }
   return syncBaseAircraftCounts({ ...base, aircraftStock: stock }, customModels);
 }
@@ -1733,10 +2917,10 @@ export function composeSortiePackage(
       if (!m) continue;
       if (targetDistPx > 0 && m.combatRadiusPx < targetDistPx) continue;
       const include =
-        m.role === 'FIGHTER' ||
-        (mode === 'DIVE_BOMBER' && m.role === 'DIVE_BOMBER') ||
-        (mode === 'TORPEDO_BOMBER' && m.role === 'TORPEDO_BOMBER') ||
-        (mode === 'ALL' && (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'));
+        isFighterRole(m.role) ||
+        (mode === 'DIVE_BOMBER' && (m.role === 'DIVE_BOMBER' || m.role === 'ARMY_BOMBER')) ||
+        (mode === 'TORPEDO_BOMBER' && (m.role === 'TORPEDO_BOMBER' || m.role === 'LAND_BOMBER')) ||
+        (mode === 'ALL' && isBomberRole(m.role));
       if (include) {
         chosen[mid] = avail;
       }
@@ -1756,15 +2940,15 @@ export function composeSortiePackage(
     const m = findAircraftModel(mid, customModels);
     if (!m || cnt <= 0) continue;
     models.push(m);
-    if (m.role === 'FIGHTER') {
+    if (isFighterRole(m.role)) {
       fighters += cnt;
       fighterPowerSum += cnt * m.attackPower;
-    } else if (m.role === 'DIVE_BOMBER') {
+    } else if (m.role === 'DIVE_BOMBER' || m.role === 'ARMY_BOMBER') {
       diveBombers += cnt;
       bomberPowerSum += cnt * m.attackPower;
       bomberRadiiPx.push(m.combatRadiusPx);
       bomberRadiiKm.push(m.combatRadiusKm);
-    } else if (m.role === 'TORPEDO_BOMBER') {
+    } else if (m.role === 'TORPEDO_BOMBER' || m.role === 'LAND_BOMBER') {
       torpedoBombers += cnt;
       bomberPowerSum += cnt * m.attackPower;
       bomberRadiiPx.push(m.combatRadiusPx);
@@ -1860,18 +3044,18 @@ export function getBaseAirGroupInfo(
     if (cnt <= 0) continue;
     const m = findAircraftModel(mid, customModels);
     if (!m) continue;
-    if (m.role === 'FIGHTER') {
+    if (isFighterRole(m.role)) {
       fighters += cnt;
-    } else if (m.role === 'DIVE_BOMBER') {
+    } else if (m.role === 'DIVE_BOMBER' || m.role === 'ARMY_BOMBER') {
       diveBombers += cnt;
-    } else if (m.role === 'TORPEDO_BOMBER') {
+    } else if (m.role === 'TORPEDO_BOMBER' || m.role === 'LAND_BOMBER') {
       torpedoBombers += cnt;
     }
 
     const matchMode =
-      (mode === 'DIVE_BOMBER' && m.role === 'DIVE_BOMBER') ||
-      (mode === 'TORPEDO_BOMBER' && m.role === 'TORPEDO_BOMBER') ||
-      (mode === 'ALL' && (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'));
+      (mode === 'DIVE_BOMBER' && (m.role === 'DIVE_BOMBER' || m.role === 'ARMY_BOMBER')) ||
+      (mode === 'TORPEDO_BOMBER' && (m.role === 'TORPEDO_BOMBER' || m.role === 'LAND_BOMBER')) ||
+      (mode === 'ALL' && isBomberRole(m.role));
     if (matchMode) {
       strikeBombers += cnt;
       if (!seen.has(m.id)) {
@@ -1994,11 +3178,15 @@ export function getBaseAirstrikeEligibleAircraft(
   const hydrated = hydrateBaseAircraftStock(base, completedTechIds, customModels, activeCustomIds);
   const stock = hydrated.aircraftStock ?? {};
   const roleOrder: Record<AircraftRole, number> = {
-    TORPEDO_BOMBER: 0,
-    DIVE_BOMBER: 1,
-    FIGHTER: 2,
-    TRANSPORT: 3,
-    SEAPLANE: 4,
+    ARMY_BOMBER: 0,
+    LAND_BOMBER: 1,
+    TORPEDO_BOMBER: 2,
+    DIVE_BOMBER: 3,
+    ARMY_FIGHTER: 4,
+    LAND_FIGHTER: 5,
+    FIGHTER: 6,
+    TRANSPORT: 7,
+    SEAPLANE: 8,
   };
 
   const entries: Array<{ model: AircraftModel; count: number }> = [];
@@ -2006,7 +3194,7 @@ export function getBaseAirstrikeEligibleAircraft(
     if (cnt <= 0) continue;
     const m = findAircraftModel(mid, customModels);
     if (!m) continue;
-    if (m.role !== 'FIGHTER' && m.role !== 'DIVE_BOMBER' && m.role !== 'TORPEDO_BOMBER') continue;
+    if (!isFighterRole(m.role) && !isBomberRole(m.role)) continue;
     if (targetDistPx > 0 && m.combatRadiusPx < targetDistPx) continue;
     entries.push({ model: m, count: cnt });
   }
@@ -2062,10 +3250,10 @@ export function composeBaseSortiePackage(
       if (!m) continue;
       if (targetDistPx > 0 && m.combatRadiusPx < targetDistPx) continue;
       const include =
-        m.role === 'FIGHTER' ||
-        (mode === 'DIVE_BOMBER' && m.role === 'DIVE_BOMBER') ||
-        (mode === 'TORPEDO_BOMBER' && m.role === 'TORPEDO_BOMBER') ||
-        (mode === 'ALL' && (m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'));
+        isFighterRole(m.role) ||
+        (mode === 'DIVE_BOMBER' && (m.role === 'DIVE_BOMBER' || m.role === 'ARMY_BOMBER')) ||
+        (mode === 'TORPEDO_BOMBER' && (m.role === 'TORPEDO_BOMBER' || m.role === 'LAND_BOMBER')) ||
+        (mode === 'ALL' && isBomberRole(m.role));
       if (include) {
         chosen[mid] = avail;
       }
@@ -2085,15 +3273,15 @@ export function composeBaseSortiePackage(
     const m = findAircraftModel(mid, customModels);
     if (!m || cnt <= 0) continue;
     models.push(m);
-    if (m.role === 'FIGHTER') {
+    if (isFighterRole(m.role)) {
       fighters += cnt;
       fighterPowerSum += cnt * m.attackPower;
-    } else if (m.role === 'DIVE_BOMBER') {
+    } else if (m.role === 'DIVE_BOMBER' || m.role === 'ARMY_BOMBER') {
       diveBombers += cnt;
       bomberPowerSum += cnt * m.attackPower;
       bomberRadiiPx.push(m.combatRadiusPx);
       bomberRadiiKm.push(m.combatRadiusKm);
-    } else if (m.role === 'TORPEDO_BOMBER') {
+    } else if (m.role === 'TORPEDO_BOMBER' || m.role === 'LAND_BOMBER') {
       torpedoBombers += cnt;
       bomberPowerSum += cnt * m.attackPower;
       bomberRadiiPx.push(m.combatRadiusPx);
@@ -2205,8 +3393,8 @@ export function applyLossesToBaseAircraft(
     }
   };
 
-  deductRoles(['FIGHTER'], fighterLoss);
-  deductRoles(['DIVE_BOMBER', 'TORPEDO_BOMBER'], bomberLoss);
+  deductRoles(['FIGHTER', 'LAND_FIGHTER', 'ARMY_FIGHTER'], fighterLoss);
+  deductRoles(['DIVE_BOMBER', 'TORPEDO_BOMBER', 'LAND_BOMBER', 'ARMY_BOMBER'], bomberLoss);
 
   return syncBaseAircraftCounts({ ...base, aircraftStock: stock }, customModels);
 }

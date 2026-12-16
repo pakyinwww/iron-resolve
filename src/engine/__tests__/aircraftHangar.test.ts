@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AIRCRAFT_MODELS,
+  composeBaseSortiePackage,
   composeSortiePackage,
   findAircraftModel,
   getAircraftStockTotal,
   getAircraftUnitCost,
+  getBaseAirGroupInfo,
+  getBaseAirstrikeEligibleAircraft,
   getBaseMaxAircraft,
   getFleetTransportAircraftCapacity,
   hydrateBaseAircraftStock,
   hydrateShipAirWingStock,
+  isCarrierCapableRole,
   refillCarrierFromBaseHangar,
 } from '../../data/aircraft';
 import { createInitialGameState } from '../../data/scenarios';
 import { createShipFromBlueprint } from '../../data/ships';
+import { previewAircraftDesign } from '../designer';
+import { ALL_FACTIONS, AircraftRole } from '../../types/game';
 import { advanceOneDay } from '../simulation';
 import { executeDirectAirstrike } from '../tacticalStrike';
 import { useGameStore } from '../../store/gameStore';
@@ -304,5 +311,100 @@ describe('Unified Aircraft Hangar, Ferry, AO Transport & Sortie Composition', ()
     expect(cvAfter.airWing.stock?.['ijn_a6m2']).toBe(15);
     // Base max aircraft helper sanity check
     expect(getBaseMaxAircraft(state.bases['kure'])).toBeGreaterThan(0);
+  });
+
+  it('provides Land-based and Army fighters/bombers for all 8 factions and supports designing them', () => {
+    const newRoles: AircraftRole[] = ['LAND_FIGHTER', 'LAND_BOMBER', 'ARMY_FIGHTER', 'ARMY_BOMBER'];
+    for (const faction of ALL_FACTIONS) {
+      for (const role of newRoles) {
+        const models = AIRCRAFT_MODELS.filter((m) => m.faction === faction && m.role === role);
+        expect(models.length).toBeGreaterThanOrEqual(3);
+        expect(isCarrierCapableRole(role)).toBe(false);
+      }
+    }
+
+    for (const role of newRoles) {
+      const design = previewAircraftDesign('IJN', {
+        name: `Test ${role}`,
+        role,
+        firepowerPts: 4,
+        rangePts: 4,
+        airframePts: 4,
+      }, ['air_1']);
+      expect(design.valid).toBe(true);
+      expect(design.model.role).toBe(role);
+      expect(design.model.combatRadiusKm).toBeGreaterThan(700);
+    }
+  });
+
+  it('hydrates inland bases with Army aircraft and prevents land/army aircraft from embarking on carriers', () => {
+    const init = createInitialGameState('tora_1941', 'IJN');
+    const inlandBase = Object.values(init.bases).find(
+      (b) => b.portLevel === 0 && (b.landFighters > 0 || b.landBombers > 0)
+    );
+    expect(inlandBase).toBeDefined();
+    if (inlandBase) {
+      const stockModels = Object.keys(inlandBase.aircraftStock ?? {})
+        .map((id) => findAircraftModel(id))
+        .filter(Boolean);
+      expect(
+        stockModels.some((m) => m!.role === 'ARMY_FIGHTER' || m!.role === 'ARMY_BOMBER')
+      ).toBe(true);
+    }
+
+    // Carrier auto-refill MUST NOT pick LAND_FIGHTER / LAND_BOMBER / ARMY_FIGHTER / ARMY_BOMBER
+    const baseWithLandOnly = hydrateBaseAircraftStock(
+      {
+        ...init.bases['kure'],
+        aircraftStock: {
+          ijn_j2m: 20,
+          ijn_g4m: 20,
+          ijn_ki84: 20,
+          ijn_ki67: 20,
+        },
+      },
+      ['air_1']
+    );
+    const emptyCv = hydrateShipAirWingStock(
+      {
+        ...createShipFromBlueprint('ijn_shokaku', 'Empty CV', { baseId: 'kure' }),
+        airWing: {
+          fighters: 0,
+          diveBombers: 0,
+          torpedoBombers: 0,
+          maxCapacity: 72,
+          stock: {},
+        },
+      },
+      []
+    );
+    const refillRes = refillCarrierFromBaseHangar(emptyCv, baseWithLandOnly);
+    expect(getAircraftStockTotal(refillRes.ship.airWing.stock)).toBe(0);
+    expect(getAircraftStockTotal(refillRes.base.aircraftStock)).toBe(80);
+
+    // Manual transfer to carrier MUST also reject land-only & army aircraft
+    useGameStore.setState({
+      ...init,
+      bases: { ...init.bases, kure: baseWithLandOnly },
+      ships: { ...init.ships, [emptyCv.id]: emptyCv },
+    });
+    useGameStore.getState().transferShipAircraft(emptyCv.id, 'kure', 'ijn_g4m', 10);
+    useGameStore.getState().transferShipAircraft(emptyCv.id, 'kure', 'ijn_ki84', 10);
+    expect(getAircraftStockTotal(useGameStore.getState().ships[emptyCv.id].airWing.stock)).toBe(0);
+
+    // Base airstrike & eligible aircraft MUST include land-based & army fighters/bombers
+    const baseAirInfo = getBaseAirGroupInfo(baseWithLandOnly, ['air_1'], 'ALL');
+    expect(baseAirInfo.fighters).toBe(40);
+    expect(baseAirInfo.strikeBombers).toBe(40);
+    expect(baseAirInfo.maxRadiusKm).toBeGreaterThanOrEqual(1580);
+
+    const eligible = getBaseAirstrikeEligibleAircraft(baseWithLandOnly, ['air_1'], 10);
+    expect(eligible.map((e) => e.model.id)).toEqual(
+      expect.arrayContaining(['ijn_j2m', 'ijn_g4m', 'ijn_ki84', 'ijn_ki67'])
+    );
+
+    const baseSortie = composeBaseSortiePackage(baseWithLandOnly, ['air_1'], 'ALL');
+    expect(baseSortie.fighters).toBe(40);
+    expect(baseSortie.strikeBombers).toBe(40);
   });
 });

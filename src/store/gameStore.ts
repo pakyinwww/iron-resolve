@@ -7,6 +7,7 @@ import {
   getFleetTransportAircraftCapacity,
   hydrateBaseAircraftStock,
   hydrateShipAirWingStock,
+  isCarrierCapableRole,
   normalizeAircraftStock,
   refillCarrierFromBaseHangar,
   syncAirWingCounts,
@@ -1606,7 +1607,9 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     let nextExp = ship.exp;
 
     if (delta > 0) {
-      // Base -> Ship
+      // Base -> Ship (only carrier-capable aircraft may embark on carriers)
+      const model = findAircraftModel(modelId, fState.customAircraftModels);
+      if (!model || !isCarrierCapableRole(model.role)) return;
       const avail = baseStock[modelId] ?? 0;
       const shipCur = getAircraftStockTotal(shipStock);
       const room = Math.max(0, ship.airWing.maxCapacity - shipCur);
