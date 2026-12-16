@@ -73,7 +73,11 @@ import {
 } from '../engine/council';
 import { findSeaRoute } from '../engine/pathfinding';
 import { advanceOneDay, getFleetCargoCapacity, getFleetLstCapacity } from '../engine/simulation';
-import { executeDirectAirstrike, executeDirectBombardment } from '../engine/tacticalStrike';
+import {
+  executeDirectAirstrike,
+  executeDirectBombardment,
+  initiateDirectShoreBombardmentBattle,
+} from '../engine/tacticalStrike';
 
 const SAVE_KEY = 'iron_ocean_save_v1';
 
@@ -410,8 +414,18 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     if (targeting.type === 'SHELL' && targetKind !== 'FLEET') return false;
     if (targeting.type === 'SHORE_BOMBARD' && targetKind !== 'BASE') return false;
 
+    if (targeting.type === 'SHORE_BOMBARD') {
+      const nextState = initiateDirectShoreBombardmentBattle(state, targeting.fleetId, targetId);
+      if (!nextState) return false;
+      set({
+        ...nextState,
+        tacticalTargeting: null,
+      });
+      return true;
+    }
+
     const outcome =
-      targeting.type === 'SHELL' || targeting.type === 'SHORE_BOMBARD'
+      targeting.type === 'SHELL'
         ? executeDirectBombardment(state, targeting.fleetId, targetKind, targetId)
         : executeDirectAirstrike(
             state,
@@ -1100,7 +1114,17 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const updated = commitAmphibiousTacticalToBattle(state.activeBattle, tactical);
     const base = updated.baseId ? state.bases[updated.baseId] : null;
     if (base) {
-      if (tactical.outcome === 'CAPTURED') {
+      if (tactical.outcome === 'BOMBARD_COMPLETE') {
+        updated.logs.push({
+          phase: 'LAND',
+          text: i18n.t('battle.logs.shoreBombardComplete', {
+            base: getBaseName(base),
+            dmg: Math.round(tactical.baseDamageDealt),
+            garrison: Math.round(tactical.garrisonDamageDealt),
+          }),
+          highlight: updated.attackerFaction,
+        });
+      } else if (tactical.outcome === 'CAPTURED') {
         updated.logs.push({
           phase: 'LAND',
           text: i18n.t('battle.logs.baseCaptured', {

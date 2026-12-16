@@ -505,6 +505,7 @@ export const zhHant = {
       AIR: '2.航空戰',
       SURFACE: '3.砲雷擊',
       LAND: '4.陸戰',
+      SHORE_BOMBARD: '岸轟砲戰',
       RESULT: '戰報',
     },
     attacker: '進攻方 ({{faction}})',
@@ -529,6 +530,7 @@ export const zhHant = {
     landMode: {
       AMPHIBIOUS: '兩棲搶灘',
       OVERLAND: '陸路強攻',
+      SHORE_BOMBARD: '艦砲岸轟',
     },
     landHud: {
       attacker: '{{faction}} 進攻兵力 {{cur}}/{{max}}',
@@ -575,6 +577,8 @@ export const zhHant = {
       aswStrike: '【反潛掃蕩】{{faction}} 水上機({{seaplanes}}機)與驅逐艦({{dds}}艘)投擲深水炸彈，對敵潛艦造成 {{dmg}} 點反潛傷害！{{sunkPart}}',
       shoreInvade: '{{fleet}} 對 {{base}} 發動強行登陸與艦砲支援，消滅守軍 {{garrisonDmg}} 人（要塞岸砲反擊造成 {{shoreDmg}} 點損傷）。',
       shoreBombard: '{{fleet}} 對 {{base}} 發動岸轟砲擊，消滅守軍 {{garrisonDmg}} 人（要塞岸砲反擊造成 {{shoreDmg}} 點損傷）。',
+      shoreBombardStart: '【岸轟砲戰展開】{{fleet}} 展開戰列對 {{base}} 沿岸要塞實施艦砲岸轟！（敵守軍 {{defTroops}}・要塞耐久 {{fortHp}}）',
+      shoreBombardComplete: '【岸轟作戰結束】對 {{base}} 設施造成 {{dmg}} 點破壞、消滅守軍 {{garrison}} 人，艦隊收攏編隊準備撤離。',
       baseCaptured: '【要塞陷落】{{base}} 守軍全滅，{{faction}} 登陸部隊升起軍旗成功佔領基地！',
       landingStart: '【兩棲登陸展開】突擊登陸部隊 {{atkTroops}} 人乘登陸艇搶灘 {{base}}！（敵守軍 {{defTroops}}・要塞耐久 {{fortHp}}）',
       overlandStart: '【陸路總攻開始】自 {{from}} 出動 {{atkTroops}} 名地面部隊沿陸路進攻 {{to}}（守軍 {{defTroops}}）！天候：{{weather}}。',
@@ -587,6 +591,7 @@ export const zhHant = {
     amphib: {
       troops: '已登陸',
       aboard: '在艦',
+      fleetGunships: '岸轟艦隊 {{count}} 艘',
       garrison: '守軍',
       waveLabel: '第 {{wave}}/{{max}} 波',
       pausedTag: '暫停中 — 下達戰術指令',
@@ -597,14 +602,17 @@ export const zhHant = {
       autoPauseWave: '每波自動暫停',
       btnAutoResolve: '一鍵自動結算',
       btnWithdraw: '中止登陸',
+      btnEndBombard: '結束岸轟',
       btnCommitResult: '確認戰果並進入戰報 →',
       noCarrierAir: '無艦載機',
       outcome: {
         CAPTURED: '搶灘成功 — 佔領據點！',
         REPULSED: '登陸攻勢受挫',
-        WITHDRAWN: '登陸部隊已撤退',
+        WITHDRAWN: '艦隊已撤出戰區',
+        BOMBARD_COMPLETE: '岸轟作戰完成！',
       },
       outcomeSummary: '登陸殘兵：{{landed}}・殘餘守軍：{{defRem}}・空戰折損：艦載 {{fleetAirLost}} 架 / 陸基 {{landAirLost}} 架',
+      bombardSummary: '設施破壞：{{baseDmg}}・殘餘守軍：{{defRem}}・空戰折損：艦載 {{fleetAirLost}} 架 / 陸基 {{landAirLost}} 架',
       orders: {
         navalTitle: '艦砲集火目標',
         airTitle: '艦載機出擊任務',

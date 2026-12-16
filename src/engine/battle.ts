@@ -1149,6 +1149,12 @@ export function applyBattleResult(state: GameState): GameState {
     if (lb && lb.fortHp <= 0 && b.fortLevel > 1) {
       b.fortLevel = Math.max(1, b.fortLevel - 1);
     }
+    if (battle.battleType === 'SHORE_BOMBARD' && battle.baseDamageDealt > 0) {
+      const fuelBurn = Math.min(b.fuel, Math.round(battle.baseDamageDealt * 1.6));
+      const ammoBurn = Math.min(b.ammo, Math.round(battle.baseDamageDealt * 1.2));
+      b.fuel -= fuelBurn;
+      b.ammo -= ammoBurn;
+    }
 
     // Handle embarked attacking divisions (casualties, transport loss, and disembarkation on capture)
     const atkFleetAfter = battle.attackerFleetId ? fleets[battle.attackerFleetId] : null;

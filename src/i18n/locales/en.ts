@@ -513,6 +513,7 @@ export const en = {
       AIR: '2. Air Strike',
       SURFACE: '3. Surface',
       LAND: '4. Ground',
+      SHORE_BOMBARD: 'Shore Bombard',
       RESULT: 'Report',
     },
     attacker: 'Attacker ({{faction}})',
@@ -537,6 +538,7 @@ export const en = {
     landMode: {
       AMPHIBIOUS: 'Amphibious Assault',
       OVERLAND: 'Overland Offensive',
+      SHORE_BOMBARD: 'Shore Bombardment',
     },
     landHud: {
       attacker: '{{faction}} Assault {{cur}}/{{max}}',
@@ -583,6 +585,8 @@ export const en = {
       aswStrike: '[ASW SWEEP] {{faction}} seaplanes ({{seaplanes}}) and destroyers ({{dds}}) dropped depth charges on enemy submarines for {{dmg}} ASW damage!{{sunkPart}}',
       shoreInvade: '{{fleet}} launched an amphibious assault on {{base}}, eliminating {{garrisonDmg}} defenders (coastal batteries dealt {{shoreDmg}} dmg).',
       shoreBombard: '{{fleet}} bombarded {{base}}, eliminating {{garrisonDmg}} defenders (coastal batteries dealt {{shoreDmg}} dmg).',
+      shoreBombardStart: '[SHORE BOMBARDMENT] {{fleet}} formed battle line off {{base}} to shell coastal fortifications! (Defenders: {{defTroops}}, Fort HP: {{fortHp}})',
+      shoreBombardComplete: '[BOMBARDMENT COMPLETE] Dealt {{dmg}} facility damage and {{garrison}} garrison casualties at {{base}} before disengaging.',
       baseCaptured: '[FORTRESS FALLEN] {{base}} garrison wiped out — {{faction}} forces raised their flag!',
       landingStart: '[AMPHIBIOUS LANDING] {{atkTroops}} assault troops hit the beaches of {{base}}! (Defenders: {{defTroops}}, Fort HP: {{fortHp}})',
       overlandStart: '[OVERLAND OFFENSIVE] {{atkTroops}} ground troops marched from {{from}} to assault {{to}} (Garrison: {{defTroops}})! Weather: {{weather}}.',
@@ -595,6 +599,7 @@ export const en = {
     amphib: {
       troops: 'Landed',
       aboard: 'aboard',
+      fleetGunships: 'Bombardment Force ({{count}} ships)',
       garrison: 'Garrison',
       waveLabel: 'Wave {{wave}}/{{max}}',
       pausedTag: 'PAUSED — ISSUE ORDERS',
@@ -605,14 +610,17 @@ export const en = {
       autoPauseWave: 'Auto-pause each wave',
       btnAutoResolve: 'Auto-Resolve',
       btnWithdraw: 'Withdraw',
+      btnEndBombard: 'End Bombardment',
       btnCommitResult: 'Proceed to Battle Report →',
       noCarrierAir: 'No carrier air',
       outcome: {
         CAPTURED: 'BEACHHEAD SECURED — BASE CAPTURED!',
         REPULSED: 'AMPHIBIOUS ASSAULT REPULSED',
-        WITHDRAWN: 'LANDING FORCE WITHDRAWN',
+        WITHDRAWN: 'FORCE WITHDRAWN',
+        BOMBARD_COMPLETE: 'SHORE BOMBARDMENT COMPLETE!',
       },
       outcomeSummary: 'Landed: {{landed}} · Enemy Garrison Left: {{defRem}} · Air Losses: Fleet {{fleetAirLost}} / Land {{landAirLost}}',
+      bombardSummary: 'Facility Damage: {{baseDmg}} · Enemy Garrison Left: {{defRem}} · Air Losses: Fleet {{fleetAirLost}} / Land {{landAirLost}}',
       orders: {
         navalTitle: 'Naval Bombardment Target',
         airTitle: 'Carrier Air Sortie',

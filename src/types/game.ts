@@ -440,7 +440,7 @@ export interface BattleLogEntry {
 }
 
 export interface LandBattleState {
-  mode: 'AMPHIBIOUS' | 'OVERLAND';
+  mode: 'AMPHIBIOUS' | 'OVERLAND' | 'SHORE_BOMBARD';
   round: number;
   maxRounds: number;
   attackerTroops: number;
@@ -452,14 +452,14 @@ export interface LandBattleState {
   navalSupportPower: number;
   airSupportPower: number;
   lastTactic: LandTactic | null;
-  outcome: 'ONGOING' | 'CAPTURED' | 'REPULSED' | 'WITHDRAWN';
+  outcome: 'ONGOING' | 'CAPTURED' | 'REPULSED' | 'WITHDRAWN' | 'BOMBARD_COMPLETE';
   landFightersLost?: number;
   landBombersLost?: number;
 }
 
 export interface BattleState {
   id: string;
-  battleType?: 'NAVAL' | 'OVERLAND';
+  battleType?: 'NAVAL' | 'OVERLAND' | 'SHORE_BOMBARD';
   locationName: string;
   locationX: number;
   locationY: number;

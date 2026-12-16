@@ -2,11 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { getFleetAirGroupInfo } from '../../data/aircraft';
 import { createInitialGameState } from '../../data/scenarios';
 import {
+  autoResolveAmphibiousTactical,
+  commitAmphibiousTacticalToBattle,
+  createAmphibiousTacticalState,
+} from '../amphibiousBattle';
+import { applyBattleResult } from '../battle';
+import {
   checkAirstrikeReadiness,
   checkBombardReadiness,
   executeDirectAirstrike,
   executeDirectBombardment,
   getFleetBombardRange,
+  initiateDirectShoreBombardmentBattle,
 } from '../tacticalStrike';
 
 describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
@@ -138,5 +145,43 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     );
     expect(enemyHpAfter).toBeLessThan(enemyHpBefore);
     expect(outcome!.nextState.fleets[cvFleet.id].lastAirstrikeDay).toBe(state.dayCount);
+  });
+
+  it('launches a Teitoku II style top-land/bottom-sea shore bombardment battle and applies results', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
+    const fleet = state.fleets['ijn_f2'];
+    const targetBase = state.bases['pearl_harbor'];
+
+    // Position fleet within shore bombardment range (~25px offshore)
+    fleet.baseId = null;
+    fleet.x = targetBase.x - 24;
+    fleet.y = targetBase.y + 8;
+
+    const battleState = initiateDirectShoreBombardmentBattle(state, fleet.id, targetBase.id);
+    expect(battleState).not.toBeNull();
+    expect(battleState!.activeBattle).not.toBeNull();
+    expect(battleState!.activeBattle!.battleType).toBe('SHORE_BOMBARD');
+    expect(battleState!.activeBattle!.phase).toBe('LAND');
+    expect(battleState!.activeBattle!.landBattle?.mode).toBe('SHORE_BOMBARD');
+    expect(battleState!.fleets[fleet.id].lastBombardDay).toBe(state.dayCount);
+
+    // Tactical stage runs cleanly with 0 landing troops (bombardOnly: true)
+    const tactical = createAmphibiousTacticalState(battleState!, battleState!.activeBattle!);
+    expect(tactical.bombardOnly).toBe(true);
+    expect(tactical.attackerTotalTroopsStart).toBe(0);
+
+    const resolved = autoResolveAmphibiousTactical(tactical, () => 0.4);
+    expect(resolved.outcome).toBe('BOMBARD_COMPLETE');
+    expect(resolved.baseDamageDealt).toBeGreaterThan(0);
+
+    const committedBattle = commitAmphibiousTacticalToBattle(battleState!.activeBattle!, resolved);
+    expect(committedBattle.baseCaptured).toBe(false);
+    expect(committedBattle.phase).toBe('RESULT');
+
+    const fuelBefore = battleState!.bases[targetBase.id].fuel;
+    const afterState = applyBattleResult({ ...battleState!, activeBattle: committedBattle });
+    expect(afterState.activeBattle).toBeNull();
+    expect(afterState.bases[targetBase.id].faction).toBe(targetBase.faction);
+    expect(afterState.bases[targetBase.id].fuel).toBeLessThan(fuelBefore);
   });
 });

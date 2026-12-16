@@ -5,6 +5,8 @@ import { getBaseName, getFleetName, getShipName } from '../i18n/helpers';
 import {
   AirstrikeMode,
   Base,
+  BattleShipSnapshot,
+  BattleState,
   Fleet,
   GameState,
   isHostile,
@@ -107,8 +109,16 @@ export function checkAirstrikeReadiness(
 ): TacticalReadiness {
   const fleet = state.fleets[fleetId];
   if (!fleet || fleet.faction !== state.playerFaction) return { ok: false, reason: 'NOT_PLAYER' };
-  const techIds = state.factions[fleet.faction]?.completedTechIds ?? [];
-  const airInfo = getFleetAirGroupInfo(fleet, state.ships, techIds, mode);
+  const facState = state.factions[fleet.faction];
+  const techIds = facState?.completedTechIds ?? [];
+  const airInfo = getFleetAirGroupInfo(
+    fleet,
+    state.ships,
+    techIds,
+    mode,
+    facState?.customAircraftModels,
+    facState?.activeCustomAircraftIds
+  );
   if (airInfo.strikeBombers <= 0) return { ok: false, reason: 'NO_PLANES' };
 
   const hasCarrierAmmo = fleet.shipIds.some((sid) => {
@@ -409,6 +419,141 @@ export function executeDirectBombardment(
 }
 
 /**
+ * Initiates a Teitoku no Ketsudan II style Top-Land / Bottom-Sea tactical shore
+ * bombardment battle screen when the player uses the direct Shore Bombardment (岸轟)
+ * command on an in-range hostile coastal base.
+ */
+export function initiateDirectShoreBombardmentBattle(
+  state: GameState,
+  fleetId: string,
+  baseId: string
+): GameState | null {
+  const ready = checkBombardReadiness(state, fleetId);
+  if (!ready.ok) return null;
+
+  const fleet = state.fleets[fleetId];
+  const targetBase = state.bases[baseId];
+  if (!targetBase || targetBase.portLevel <= 0) return null;
+  if (!isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
+
+  const techIds = state.factions[fleet.faction]?.completedTechIds ?? [];
+  const rangeInfo = getFleetBombardRange(fleet, state.ships, techIds);
+  if (!isTargetInRange(fleet.x, fleet.y, targetBase.x, targetBase.y, rangeInfo.radiusPx)) {
+    return null;
+  }
+
+  const activeShips = fleet.shipIds
+    .map((id) => state.ships[id])
+    .filter((s): s is Ship => Boolean(s && s.status === 'ACTIVE' && s.hp > 0));
+  if (activeShips.length === 0) return null;
+
+  const attackerShips: BattleShipSnapshot[] = activeShips.map((s) => ({
+    shipId: s.id,
+    name: s.name,
+    shipClass: s.shipClass,
+    hp: s.hp,
+    maxHp: s.maxHp,
+    hpBefore: s.hp,
+    planesBefore: s.airWing.fighters + s.airWing.diveBombers + s.airWing.torpedoBombers,
+    planesAfter: s.airWing.fighters + s.airWing.diveBombers + s.airWing.torpedoBombers,
+    sunk: false,
+    damageDealt: 0,
+  }));
+
+  // Compute defending garrison HP from stationed divisions (fallback to fort garrison)
+  let defenderTroops = 0;
+  for (const div of Object.values(state.divisions ?? {})) {
+    if (div.baseId !== targetBase.id || div.faction !== targetBase.faction) continue;
+    for (const rid of div.regimentIds) {
+      const r = state.regiments?.[rid];
+      if (r && r.status === 'ACTIVE' && r.hp > 0) defenderTroops += r.hp;
+    }
+  }
+  if (defenderTroops <= 0) {
+    defenderTroops = Math.max(80, targetBase.fortLevel * 45);
+  }
+
+  const maxFortHp = Math.max(80, targetBase.fortLevel * 100);
+  const navalSupportPower = activeShips.reduce((sum, s) => sum + s.firepower, 0);
+  const airSupportPower = activeShips.reduce(
+    (sum, s) => sum + s.airWing.diveBombers + s.airWing.torpedoBombers,
+    0
+  );
+
+  const weather: BattleState['weather'] =
+    state.weatherGlobal === 'TYPHOON'
+      ? 'SQUALL'
+      : state.weatherGlobal === 'MONSOON'
+        ? 'CLOUDY'
+        : 'CLEAR';
+
+  const baseName = getBaseName(targetBase);
+  const fleetName = getFleetName(fleet);
+  const battle: BattleState = {
+    id: `shore_bombard_${state.dayCount}_${Date.now()}`,
+    battleType: 'SHORE_BOMBARD',
+    locationName: i18n.t('battle.locationNearBase', { base: baseName }),
+    locationX: targetBase.x,
+    locationY: targetBase.y,
+    baseId: targetBase.id,
+    attackerFaction: fleet.faction,
+    defenderFaction: targetBase.faction,
+    attackerFleetId: fleet.id,
+    defenderFleetId: null,
+    phase: 'LAND',
+    stance: 'ALL_OUT',
+    isNight: false,
+    weather,
+    reconWinner: fleet.faction,
+    attackerReconScore: 60,
+    defenderReconScore: 40,
+    attackerShips,
+    defenderShips: [],
+    baseDamageDealt: 0,
+    garrisonDamageDealt: 0,
+    baseCaptured: false,
+    landBattle: {
+      mode: 'SHORE_BOMBARD',
+      round: 1,
+      maxRounds: 4,
+      attackerTroops: 0,
+      attackerMaxTroops: 0,
+      defenderTroops,
+      defenderMaxTroops: defenderTroops,
+      fortHp: maxFortHp,
+      maxFortHp,
+      navalSupportPower,
+      airSupportPower,
+      lastTactic: 'SHORE_BARRAGE',
+      outcome: 'ONGOING',
+    },
+    logs: [
+      {
+        phase: 'LAND',
+        text: i18n.t('battle.logs.shoreBombardStart', {
+          fleet: fleetName,
+          base: baseName,
+          defTroops: defenderTroops,
+          fortHp: maxFortHp,
+        }),
+        highlight: fleet.faction,
+      },
+    ],
+    animationSeed: state.dayCount * 131 + Math.round(targetBase.x),
+  };
+
+  const fleets = cloneFleets(state.fleets);
+  fleets[fleetId].lastBombardDay = state.dayCount;
+
+  return {
+    ...state,
+    speed: 0,
+    fleets,
+    activeBattle: battle,
+  };
+}
+
+/**
  * Executes a direct carrier air strike (空襲) against a hostile base or fleet
  * within the selected aircraft model's combat radius — no delegation required.
  */
@@ -423,9 +568,17 @@ export function executeDirectAirstrike(
   if (!ready.ok) return null;
 
   const fleet = state.fleets[fleetId];
-  const techIds = state.factions[fleet.faction]?.completedTechIds ?? [];
+  const facState = state.factions[fleet.faction];
+  const techIds = facState?.completedTechIds ?? [];
   const tech = getFactionTechBonuses(techIds);
-  const airInfo = getFleetAirGroupInfo(fleet, state.ships, techIds, mode);
+  const airInfo = getFleetAirGroupInfo(
+    fleet,
+    state.ships,
+    techIds,
+    mode,
+    facState?.customAircraftModels,
+    facState?.activeCustomAircraftIds
+  );
 
   const targetBase = targetKind === 'BASE' ? state.bases[targetId] : null;
   const targetFleet = targetKind === 'FLEET' ? state.fleets[targetId] : null;

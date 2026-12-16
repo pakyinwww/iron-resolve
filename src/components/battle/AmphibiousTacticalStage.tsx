@@ -179,10 +179,16 @@ export const AmphibiousTacticalStage: React.FC<Props> = ({ battle }) => {
         {/* Top HUD Strip: Land vs Fleet Status */}
         <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-wrap items-center justify-between gap-2 px-3 font-mono text-[11px] text-[#f6ebd4]">
           <div className="flex items-center gap-2 rounded bg-[#102136]/85 px-2.5 py-1 shadow">
-            <span className="font-bold text-[#f0c772]">
-              {battle.attackerFaction} {t('battle.amphib.troops')}: {Math.round(sim.landedTroops)} /{' '}
-              {embarkedRemaining} {t('battle.amphib.aboard')}
-            </span>
+            {sim.bombardOnly ? (
+              <span className="font-bold text-[#f0c772]">
+                {battle.attackerFaction} {t('battle.amphib.fleetGunships', { count: sim.ships.filter((s) => !s.sunk).length })}
+              </span>
+            ) : (
+              <span className="font-bold text-[#f0c772]">
+                {battle.attackerFaction} {t('battle.amphib.troops')}: {Math.round(sim.landedTroops)} /{' '}
+                {embarkedRemaining} {t('battle.amphib.aboard')}
+              </span>
+            )}
             <span className="text-[#9bd1ff]">
               ✈ {sim.fleetFighters}F / {sim.fleetBombers}B
             </span>
@@ -226,12 +232,19 @@ export const AmphibiousTacticalStage: React.FC<Props> = ({ battle }) => {
                 {t(`battle.amphib.outcome.${sim.outcome}`)}
               </div>
               <div className="mt-1 font-mono text-xs text-[#d5c5a1]">
-                {t('battle.amphib.outcomeSummary', {
-                  landed: Math.round(sim.landedTroops),
-                  defRem: Math.round(sim.defenderTroops),
-                  fleetAirLost: sim.fleetPlanesLost,
-                  landAirLost: sim.landFightersLost + sim.landBombersLost,
-                })}
+                {sim.bombardOnly
+                  ? t('battle.amphib.bombardSummary', {
+                      baseDmg: Math.round(sim.baseDamageDealt),
+                      defRem: Math.round(sim.defenderTroops),
+                      fleetAirLost: sim.fleetPlanesLost,
+                      landAirLost: sim.landFightersLost + sim.landBombersLost,
+                    })
+                  : t('battle.amphib.outcomeSummary', {
+                      landed: Math.round(sim.landedTroops),
+                      defRem: Math.round(sim.defenderTroops),
+                      fleetAirLost: sim.fleetPlanesLost,
+                      landAirLost: sim.landFightersLost + sim.landBombersLost,
+                    })}
               </div>
               <button
                 onClick={() => commitAmphibiousBattle(sim)}
@@ -317,13 +330,13 @@ export const AmphibiousTacticalStage: React.FC<Props> = ({ battle }) => {
               className="flex items-center gap-1 rounded border border-[#8c6d3f]/60 bg-white px-2.5 py-1 text-[11px] font-bold text-[#5e4d36] hover:bg-[#f0e6d2] disabled:opacity-50"
             >
               <Wind className="h-3 w-3" />
-              {t('battle.amphib.btnWithdraw')}
+              {sim.bombardOnly ? t('battle.amphib.btnEndBombard') : t('battle.amphib.btnWithdraw')}
             </button>
           </div>
         </div>
 
-        {/* Row 2: Three Tactical Order Groups (Naval Gunfire | Carrier Air | Transports) */}
-        <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-3">
+        {/* Row 2: Tactical Order Groups (Naval Gunfire | Carrier Air | Transports when amphibious) */}
+        <div className={`mt-2 grid grid-cols-1 gap-2 ${sim.bombardOnly ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
           {/* 1. Naval Gunfire Target */}
           <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-2">
             <div className="mb-1.5 flex items-center gap-1 text-[11px] font-bold text-[#102136]">
@@ -392,7 +405,8 @@ export const AmphibiousTacticalStage: React.FC<Props> = ({ battle }) => {
             </div>
           </div>
 
-          {/* 3. Transport Beach-Rush Orders */}
+          {/* 3. Transport Beach-Rush Orders (hidden during pure shore bombardment) */}
+          {!sim.bombardOnly && (
           <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-2">
             <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-[#102136]">
               <span className="flex items-center gap-1">
@@ -433,6 +447,7 @@ export const AmphibiousTacticalStage: React.FC<Props> = ({ battle }) => {
                 : t('battle.amphib.transportHintHold')}
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>

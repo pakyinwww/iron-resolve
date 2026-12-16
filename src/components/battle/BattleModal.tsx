@@ -20,10 +20,12 @@ export const BattleModal: React.FC = () => {
   if (!battle) return null;
 
   const isOverland = battle.battleType === 'OVERLAND';
+  const isShoreBombard = battle.battleType === 'SHORE_BOMBARD';
   const willEnterLand = battle.phase === 'SURFACE' && canEnterLandPhase(state, battle);
-  const showLandStep = isOverland || Boolean(battle.landBattle) || willEnterLand;
+  const showLandStep = isOverland || isShoreBombard || Boolean(battle.landBattle) || willEnterLand;
   const lb = battle.landBattle;
-  const isInteractiveAmphib = battle.phase === 'LAND' && lb?.mode === 'AMPHIBIOUS';
+  const isInteractiveAmphib =
+    battle.phase === 'LAND' && (lb?.mode === 'AMPHIBIOUS' || lb?.mode === 'SHORE_BOMBARD');
 
   const stanceOptions: Array<{
     id: TacticalStance;
@@ -89,7 +91,12 @@ export const BattleModal: React.FC = () => {
     },
   ];
 
-  const phaseSteps = isOverland
+  const phaseSteps = isShoreBombard
+    ? ([
+        { id: 'LAND', label: t('battle.phases.SHORE_BOMBARD') },
+        { id: 'RESULT', label: t('battle.phases.RESULT') },
+      ] as const)
+    : isOverland
     ? ([
         { id: 'LAND', label: t('battle.phases.LAND') },
         { id: 'RESULT', label: t('battle.phases.RESULT') },

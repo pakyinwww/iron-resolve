@@ -96,13 +96,14 @@ export interface TacticalEventLog {
 }
 
 export interface AmphibiousTacticalState {
+  bombardOnly: boolean;
   elapsed: number;
   wave: number;
   maxWaves: number;
   paused: boolean;
   speed: 1 | 2;
   autoPausePerWave: boolean;
-  outcome: 'ONGOING' | 'CAPTURED' | 'REPULSED' | 'WITHDRAWN';
+  outcome: 'ONGOING' | 'CAPTURED' | 'REPULSED' | 'WITHDRAWN' | 'BOMBARD_COMPLETE';
 
   // Player tactical orders (A)
   navalTarget: LandTargetKind;
@@ -153,13 +154,14 @@ export function createAmphibiousTacticalState(
 ): AmphibiousTacticalState {
   const base = battle.baseId ? gameState.bases[battle.baseId] : null;
   const lb = battle.landBattle;
+  const bombardOnly = battle.battleType === 'SHORE_BOMBARD' || lb?.mode === 'SHORE_BOMBARD';
 
   const fortLevel = base?.fortLevel ?? 1;
   const airfieldLevel = base?.airfieldLevel ?? 0;
   const landFighters = base?.landFighters ?? 0;
   const landBombers = base?.landBombers ?? 0;
 
-  const totalAttackerTroops = lb?.attackerTroops ?? 200;
+  const totalAttackerTroops = bombardOnly ? 0 : lb?.attackerTroops ?? 200;
   const totalDefenderTroops = lb?.defenderTroops ?? 180;
   const totalFortHp = lb?.fortHp ?? Math.max(80, fortLevel * 100);
 
@@ -305,14 +307,14 @@ export function createAmphibiousTacticalState(
 
   placeRow(combatSnaps, 378, 14, 0);
   const troopsPerTransport =
-    transportSnaps.length > 0
+    !bombardOnly && transportSnaps.length > 0
       ? Math.ceil(totalAttackerTroops / transportSnaps.length)
       : 0;
   placeRow(transportSnaps, 422, 8, troopsPerTransport);
   placeRow(carrierSnaps, 464, 6, 0);
 
-  // If no transports exist (edge case), put troops ashore directly
-  const initialLanded = transportSnaps.length === 0 ? totalAttackerTroops : 0;
+  // If no transports exist (edge case), put troops ashore directly (only for amphibious landings)
+  const initialLanded = bombardOnly ? 0 : transportSnaps.length === 0 ? totalAttackerTroops : 0;
 
   // Pick smart default carrier mission
   const defaultAirMission: CarrierAirMission =
@@ -323,9 +325,10 @@ export function createAmphibiousTacticalState(
       : 'STRIKE_BATTERY';
 
   return {
+    bombardOnly,
     elapsed: 0,
     wave: 1,
-    maxWaves: MAX_WAVES,
+    maxWaves: bombardOnly ? 4 : MAX_WAVES,
     paused: true, // Start paused so player can inspect the coast & set initial wave orders (WEGO)
     speed: 1,
     autoPausePerWave: true,
@@ -973,8 +976,26 @@ export function stepAmphibiousTactical(
   const totalRemainingAtkTroops =
     Math.round(next.landedTroops) + Math.round(getEmbarkedTroopsRemaining(next.ships));
   const anyShipAlive = next.ships.some((s) => !s.sunk);
+  const allInstallationsDestroyed = next.installations.every((i) => i.destroyed || i.hp <= 0);
 
-  if (next.defenderTroops <= 0 && next.landedTroops > 0) {
+  if (next.bombardOnly) {
+    if (!anyShipAlive) {
+      next.outcome = 'REPULSED';
+      next.paused = true;
+    } else if (allInstallationsDestroyed || next.elapsed >= next.maxWaves * WAVE_DURATION_SEC) {
+      next.outcome = 'BOMBARD_COMPLETE';
+      next.paused = true;
+    } else {
+      const newWave = Math.min(next.maxWaves, Math.floor(next.elapsed / WAVE_DURATION_SEC) + 1);
+      if (newWave > next.wave) {
+        next.wave = newWave;
+        if (next.autoPausePerWave) {
+          next.paused = true;
+          pushEvent(`WAVE_PAUSE:${newWave}`, 'NEUTRAL');
+        }
+      }
+    }
+  } else if (next.defenderTroops <= 0 && next.landedTroops > 0) {
     next.outcome = 'CAPTURED';
     next.paused = true;
   } else if (totalRemainingAtkTroops <= 0 || (!anyShipAlive && next.landedTroops <= 0)) {
@@ -1031,7 +1052,7 @@ export function autoResolveAmphibiousTactical(
         : aliveBatteries
         ? 'STRIKE_BATTERY'
         : 'CAS_BEACH';
-    if (!aliveBatteries || sim.elapsed >= 8) {
+    if (!sim.bombardOnly && (!aliveBatteries || sim.elapsed >= 8)) {
       sim.transportOrder = 'RUSH_BEACH';
     }
 
@@ -1097,7 +1118,7 @@ export function commitAmphibiousTacticalToBattle(
 
   next.baseDamageDealt += Math.round(tactical.baseDamageDealt);
   next.garrisonDamageDealt += Math.round(tactical.garrisonDamageDealt);
-  next.baseCaptured = tactical.outcome === 'CAPTURED';
+  next.baseCaptured = !tactical.bombardOnly && tactical.outcome === 'CAPTURED';
   next.phase = 'RESULT';
 
   return next;
