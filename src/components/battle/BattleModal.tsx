@@ -5,6 +5,7 @@ import { canEnterLandPhase } from '../../engine/battle';
 import { getShipNameByString, getWeatherLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 import { BattleState, FACTION_META, LandTactic, TacticalStance } from '../../types/game';
+import { AmphibiousTacticalStage } from './AmphibiousTacticalStage';
 
 export const BattleModal: React.FC = () => {
   const { t } = useTranslation();
@@ -22,6 +23,7 @@ export const BattleModal: React.FC = () => {
   const willEnterLand = battle.phase === 'SURFACE' && canEnterLandPhase(state, battle);
   const showLandStep = isOverland || Boolean(battle.landBattle) || willEnterLand;
   const lb = battle.landBattle;
+  const isInteractiveAmphib = battle.phase === 'LAND' && lb?.mode === 'AMPHIBIOUS';
 
   const stanceOptions: Array<{
     id: TacticalStance;
@@ -145,39 +147,43 @@ export const BattleModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Animated Battle Canvas Stage */}
-        <div className="relative h-56 w-full shrink-0 border-b-2 border-[#8c6d3f] bg-[#0b1c2e]">
-          <BattleStageCanvas battle={battle} />
-          {lb && (battle.phase === 'LAND' || isOverland || battle.phase === 'RESULT') && (
-            <div className="pointer-events-none absolute inset-x-0 top-2 flex items-center justify-between px-4 font-mono text-[11px] text-[#f6ebd4]">
-              <div className="rounded bg-[#102136]/80 px-2.5 py-1 shadow">
-                <span className="font-bold text-[#f0c772]">
-                  {t('battle.landHud.attacker', {
-                    faction: battle.attackerFaction,
-                    cur: lb.attackerTroops,
-                    max: lb.attackerMaxTroops,
+        {/* Animated Battle Canvas Stage OR Interactive Top-Land / Bottom-Sea Amphibious Stage */}
+        {isInteractiveAmphib ? (
+          <AmphibiousTacticalStage battle={battle} />
+        ) : (
+          <div className="relative h-56 w-full shrink-0 border-b-2 border-[#8c6d3f] bg-[#0b1c2e]">
+            <BattleStageCanvas battle={battle} />
+            {lb && (battle.phase === 'LAND' || isOverland || battle.phase === 'RESULT') && (
+              <div className="pointer-events-none absolute inset-x-0 top-2 flex items-center justify-between px-4 font-mono text-[11px] text-[#f6ebd4]">
+                <div className="rounded bg-[#102136]/80 px-2.5 py-1 shadow">
+                  <span className="font-bold text-[#f0c772]">
+                    {t('battle.landHud.attacker', {
+                      faction: battle.attackerFaction,
+                      cur: lb.attackerTroops,
+                      max: lb.attackerMaxTroops,
+                    })}
+                  </span>
+                </div>
+                <div className="rounded bg-[#7f1c29]/85 px-2.5 py-1 font-bold shadow">
+                  {t('battle.landHud.round', {
+                    round: lb.round,
+                    max: lb.maxRounds,
+                    mode: t(`battle.landMode.${lb.mode}`),
                   })}
-                </span>
+                </div>
+                <div className="rounded bg-[#102136]/80 px-2.5 py-1 shadow">
+                  <span className="font-bold text-[#9bd1ff]">
+                    {t('battle.landHud.defender', {
+                      faction: battle.defenderFaction,
+                      cur: lb.defenderTroops,
+                      fort: lb.fortHp,
+                    })}
+                  </span>
+                </div>
               </div>
-              <div className="rounded bg-[#7f1c29]/85 px-2.5 py-1 font-bold shadow">
-                {t('battle.landHud.round', {
-                  round: lb.round,
-                  max: lb.maxRounds,
-                  mode: t(`battle.landMode.${lb.mode}`),
-                })}
-              </div>
-              <div className="rounded bg-[#102136]/80 px-2.5 py-1 shadow">
-                <span className="font-bold text-[#9bd1ff]">
-                  {t('battle.landHud.defender', {
-                    faction: battle.defenderFaction,
-                    cur: lb.defenderTroops,
-                    fort: lb.fortHp,
-                  })}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         {/* Middle: Ship Lists / Ground Forces & Combat Log */}
         <div className="grid flex-1 grid-cols-1 gap-3 overflow-y-auto p-4 text-xs lg:grid-cols-12">
@@ -402,7 +408,7 @@ export const BattleModal: React.FC = () => {
             </div>
           )}
 
-          {battle.phase === 'LAND' && (
+          {battle.phase === 'LAND' && !isInteractiveAmphib && (
             <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {landTacticOptions.map((opt) => {
                 const Icon = opt.icon;
@@ -465,7 +471,7 @@ export const BattleModal: React.FC = () => {
                 {willEnterLand ? t('battle.btnToLand') : t('battle.btnToResult')}
               </button>
             )}
-            {battle.phase === 'LAND' && lb && (
+            {battle.phase === 'LAND' && lb && !isInteractiveAmphib && (
               <button
                 onClick={() => stepBattle(undefined, selectedLandTactic)}
                 className="crimson-btn rounded px-6 py-2 text-sm shadow"

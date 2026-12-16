@@ -50,6 +50,10 @@ import {
   syncFactionResourceTotals,
 } from '../engine/economy';
 import {
+  AmphibiousTacticalState,
+  commitAmphibiousTacticalToBattle,
+} from '../engine/amphibiousBattle';
+import {
   advanceBattlePhase,
   applyBattleResult,
 } from '../engine/battle';
@@ -116,6 +120,7 @@ interface GameActions {
 
   // Battle
   stepBattle: (stance?: TacticalStance, landTactic?: LandTactic) => void;
+  commitAmphibiousBattle: (tactical: AmphibiousTacticalState) => void;
   finishBattle: () => void;
 
   // Save / Load
@@ -942,6 +947,46 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const state = get();
     if (!state.activeBattle) return;
     const updated = advanceBattlePhase(state, stance, landTactic);
+    set({ activeBattle: updated });
+  },
+
+  commitAmphibiousBattle: (tactical) => {
+    const state = get();
+    if (!state.activeBattle) return;
+    const updated = commitAmphibiousTacticalToBattle(state.activeBattle, tactical);
+    const base = updated.baseId ? state.bases[updated.baseId] : null;
+    if (base) {
+      if (tactical.outcome === 'CAPTURED') {
+        updated.logs.push({
+          phase: 'LAND',
+          text: i18n.t('battle.logs.baseCaptured', {
+            base: getBaseName(base),
+            faction: updated.attackerFaction,
+          }),
+          highlight: 'CRITICAL',
+        });
+      } else if (tactical.outcome === 'WITHDRAWN') {
+        updated.logs.push({
+          phase: 'LAND',
+          text: i18n.t('battle.logs.landWithdraw', {
+            faction: updated.attackerFaction,
+            base: getBaseName(base),
+            troops: updated.landBattle?.attackerTroops ?? 0,
+          }),
+          highlight: 'NEUTRAL',
+        });
+      } else {
+        updated.logs.push({
+          phase: 'LAND',
+          text: i18n.t('battle.logs.landRepulsed', {
+            base: getBaseName(base),
+            defFaction: updated.defenderFaction,
+            remDef: updated.landBattle?.defenderTroops ?? 0,
+          }),
+          highlight: updated.defenderFaction,
+        });
+      }
+    }
     set({ activeBattle: updated });
   },
 

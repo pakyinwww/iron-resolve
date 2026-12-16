@@ -413,6 +413,8 @@ export interface LandBattleState {
   airSupportPower: number;
   lastTactic: LandTactic | null;
   outcome: 'ONGOING' | 'CAPTURED' | 'REPULSED' | 'WITHDRAWN';
+  landFightersLost?: number;
+  landBombersLost?: number;
 }
 
 export interface BattleState {

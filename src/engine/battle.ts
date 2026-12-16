@@ -1031,7 +1031,10 @@ export function applyBattleResult(state: GameState): GameState {
       }
     }
 
-    if (battle.baseDamageDealt > 120) {
+    if (lb && ((lb.landFightersLost ?? 0) > 0 || (lb.landBombersLost ?? 0) > 0)) {
+      b.landFighters = Math.max(0, b.landFighters - (lb.landFightersLost ?? 0));
+      b.landBombers = Math.max(0, b.landBombers - (lb.landBombersLost ?? 0));
+    } else if (battle.baseDamageDealt > 120) {
       b.landFighters = Math.max(0, b.landFighters - Math.round(battle.baseDamageDealt / 25));
       b.landBombers = Math.max(0, b.landBombers - Math.round(battle.baseDamageDealt / 30));
     }
