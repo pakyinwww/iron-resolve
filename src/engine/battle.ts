@@ -1,8 +1,14 @@
 import {
   applyLossesToBaseAircraft,
   applyRoleLossesToShip,
+  findAircraftModel,
   getActiveAircraftModel,
+  hydrateBaseAircraftStock,
+  hydrateShipAirWingStock,
+  syncAirWingCounts,
+  syncBaseAircraftCounts,
 } from '../data/aircraft';
+import { formatGameDate } from '../data/scenarios';
 import { TECH_TREE } from '../data/tech';
 import i18n from '../i18n';
 import {
@@ -1181,6 +1187,276 @@ export function applyBattleResult(state: GameState): GameState {
     return {
       ...state,
       factions,
+      activeBattle: null,
+    };
+  }
+
+  // Interactive Tactical Airstrike (AIRSTRIKE) result application
+  if (battle.battleType === 'AIRSTRIKE') {
+    const ships = { ...state.ships };
+    const fleets = { ...state.fleets };
+    const bases = { ...state.bases };
+    const regiments = { ...(state.regiments ?? {}) };
+    const divisions = { ...(state.divisions ?? {}) };
+    const admirals = { ...state.admirals };
+
+    const av = battle.airstrikeVisual;
+    const cfg = battle.airstrikeConfig;
+    const planesLostTotal = av?.planesLost ?? 0;
+
+    // 1. Deduct attacker carrier ammo & aircraft losses OR origin base aircraft losses
+    if (cfg?.sourceKind === 'CARRIER' && battle.attackerFleetId && fleets[battle.attackerFleetId]) {
+      const atkFleet = fleets[battle.attackerFleetId];
+      const facState = state.factions[atkFleet.faction];
+      const techIds = facState?.completedTechIds ?? [];
+      const customModels = facState?.customAircraftModels;
+      const activeCustomIds = facState?.activeCustomAircraftIds;
+
+      const carriers: Ship[] = [];
+      for (const sid of atkFleet.shipIds) {
+        const raw = ships[sid];
+        if (!raw || raw.status !== 'ACTIVE' || raw.hp <= 0 || raw.airWing.maxCapacity <= 0) continue;
+        const cloned: Ship = {
+          ...raw,
+          ammo: Math.max(0, raw.ammo - 22),
+          airWing: {
+            ...raw.airWing,
+            ...(raw.airWing.stock ? { stock: { ...raw.airWing.stock } } : {}),
+          },
+        };
+        const hydrated = cloned.airWing.stock
+          ? cloned
+          : hydrateShipAirWingStock(cloned, techIds, customModels, activeCustomIds);
+        ships[sid] = hydrated;
+        carriers.push(hydrated);
+      }
+
+      if (planesLostTotal > 0 && carriers.length > 0) {
+        const sortieTotal = Object.values(cfg.sortieStock).reduce((a, b) => a + b, 0);
+        let remaining = planesLostTotal;
+        for (const [mid, sentCnt] of Object.entries(cfg.sortieStock)) {
+          if (remaining <= 0 || sentCnt <= 0) continue;
+          const share = Math.min(
+            remaining,
+            Math.max(1, Math.round((planesLostTotal * sentCnt) / Math.max(1, sortieTotal)))
+          );
+          let toLose = Math.min(sentCnt, share);
+          for (const sh of carriers) {
+            if (toLose <= 0) break;
+            const avail = sh.airWing.stock?.[mid] ?? 0;
+            if (avail <= 0) continue;
+            const take = Math.min(avail, toLose);
+            sh.airWing.stock![mid] = avail - take;
+            toLose -= take;
+            remaining -= take;
+          }
+        }
+        for (const sh of carriers) {
+          sh.airWing = syncAirWingCounts(sh.airWing, customModels);
+          ships[sh.id] = sh;
+        }
+      }
+    } else if (cfg?.sourceKind === 'BASE' && battle.attackerBaseId && bases[battle.attackerBaseId]) {
+      const originRaw = bases[battle.attackerBaseId];
+      const facState = state.factions[originRaw.faction];
+      const techIds = facState?.completedTechIds ?? [];
+      const customModels = facState?.customAircraftModels;
+      const activeCustomIds = facState?.activeCustomAircraftIds;
+      let origin = hydrateBaseAircraftStock(
+        {
+          ...originRaw,
+          ...(originRaw.aircraftStock ? { aircraftStock: { ...originRaw.aircraftStock } } : {}),
+        },
+        techIds,
+        customModels,
+        activeCustomIds
+      );
+      if (planesLostTotal > 0) {
+        const sortieTotal = Object.values(cfg.sortieStock).reduce((a, b) => a + b, 0);
+        const stock = { ...(origin.aircraftStock ?? {}) };
+        let remaining = planesLostTotal;
+        for (const [mid, sentCnt] of Object.entries(cfg.sortieStock)) {
+          if (remaining <= 0 || sentCnt <= 0) continue;
+          const m = findAircraftModel(mid, customModels);
+          if (!m) continue;
+          const share = Math.min(
+            remaining,
+            Math.max(1, Math.round((planesLostTotal * sentCnt) / Math.max(1, sortieTotal)))
+          );
+          const avail = stock[mid] ?? 0;
+          const take = Math.min(avail, Math.min(sentCnt, share));
+          if (take > 0) {
+            stock[mid] = avail - take;
+            remaining -= take;
+          }
+        }
+        origin = syncBaseAircraftCounts({ ...origin, aircraftStock: stock }, customModels);
+      }
+      bases[origin.id] = origin;
+    }
+
+    // 2. Apply defender ship damages (both fleet at sea AND docked ships in harbor)
+    const affectedFleetIds = new Set<string>();
+    if (battle.defenderFleetId) affectedFleetIds.add(battle.defenderFleetId);
+    for (const fid of cfg?.dockedFleetIds ?? []) affectedFleetIds.add(fid);
+
+    for (const sn of battle.defenderShips) {
+      const sh = ships[sn.shipId];
+      if (!sh) continue;
+      const updated = { ...sh, hp: sn.sunk ? 0 : Math.max(0, sn.hp) };
+      if (sn.sunk || updated.hp <= 0) {
+        updated.hp = 0;
+        updated.status = 'SUNK';
+        if (updated.fleetId) affectedFleetIds.add(updated.fleetId);
+        updated.fleetId = null;
+        updated.baseId = null;
+      }
+      ships[sh.id] = updated;
+    }
+
+    // Deduct defender CAP fighter losses if attacking a fleet at sea
+    if (cfg?.targetKind === 'FLEET' && (av?.enemyFightersLost ?? 0) > 0) {
+      const defCustom = state.factions[battle.defenderFaction]?.customAircraftModels;
+      let remCap = av!.enemyFightersLost!;
+      for (const sn of battle.defenderShips) {
+        if (remCap <= 0) break;
+        const sh = ships[sn.shipId];
+        if (!sh || sh.status !== 'ACTIVE' || sh.airWing.fighters <= 0) continue;
+        const take = Math.min(sh.airWing.fighters, remCap);
+        const withLoss = applyRoleLossesToShip(sh, take, 0, 0, defCustom);
+        ships[sh.id] = { ...sh, airWing: withLoss.airWing };
+        remCap -= take;
+      }
+    }
+
+    for (const fid of affectedFleetIds) {
+      const fl = fleets[fid];
+      if (!fl) continue;
+      const survivingIds = fl.shipIds.filter((sid) => ships[sid] && ships[sid].status !== 'SUNK');
+      if (survivingIds.length === 0) {
+        if (fl.admiralId && admirals[fl.admiralId]) {
+          admirals[fl.admiralId] = { ...admirals[fl.admiralId], assignedFleetId: null };
+        }
+        delete fleets[fid];
+      } else {
+        fleets[fid] = { ...fl, shipIds: survivingIds };
+      }
+    }
+
+    // 3. Apply target base damages (fuel/ammo depots, parked aircraft, fort, garrison regiments)
+    if (battle.baseId && bases[battle.baseId]) {
+      const defCustom = state.factions[bases[battle.baseId].faction]?.customAircraftModels;
+      let b = { ...bases[battle.baseId] };
+      if ((av?.fuelBurned ?? 0) > 0) b.fuel = Math.max(0, b.fuel - av!.fuelBurned);
+      if ((av?.ammoBurned ?? 0) > 0) b.ammo = Math.max(0, b.ammo - av!.ammoBurned);
+      if ((av?.enemyFightersLost ?? 0) > 0 || (av?.enemyBombersLost ?? 0) > 0) {
+        const afterAir = applyLossesToBaseAircraft(
+          b,
+          av?.enemyFightersLost ?? 0,
+          av?.enemyBombersLost ?? 0,
+          defCustom
+        );
+        b = {
+          ...b,
+          landFighters: afterAir.landFighters,
+          landBombers: afterAir.landBombers,
+          ...(afterAir.aircraftStock ? { aircraftStock: afterAir.aircraftStock } : {}),
+        };
+      }
+      if (av?.fortDegraded && b.fortLevel > 1) {
+        b.fortLevel = Math.max(1, b.fortLevel - 1);
+      }
+      bases[b.id] = b;
+
+      // Apply garrison casualties
+      let remainingGarrison = Math.max(0, Math.round(battle.garrisonDamageDealt));
+      if (remainingGarrison > 0) {
+        for (const div of Object.values(divisions)) {
+          if (div.baseId !== b.id || div.faction !== b.faction) continue;
+          for (const rid of div.regimentIds) {
+            if (remainingGarrison <= 0) break;
+            const r = regiments[rid];
+            if (!r || r.status !== 'ACTIVE' || r.hp <= 0) continue;
+            const take = Math.min(Math.max(0, r.hp - 1), remainingGarrison);
+            if (take > 0) {
+              regiments[rid] = {
+                ...r,
+                hp: r.hp - take,
+                org: Math.max(10, r.org - Math.round(take * 0.25)),
+              };
+              remainingGarrison -= take;
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Record battle telegram
+    const dateStr = formatGameDate(state.startDate, state.dayCount);
+    const sunkNote =
+      av && av.sunkNames.length > 0
+        ? i18n.t('tactical.telegrams.sunkNote', { ships: av.sunkNames.join('、') })
+        : '';
+    const title =
+      cfg?.sourceKind === 'BASE'
+        ? cfg.targetKind === 'BASE'
+          ? i18n.t('tactical.telegrams.baseAirstrikeBaseTitle', {
+              origin: av?.sourceName ?? '',
+              base: av?.targetName ?? battle.locationName,
+            })
+          : i18n.t('tactical.telegrams.baseAirstrikeFleetTitle', {
+              origin: av?.sourceName ?? '',
+              target: av?.targetName ?? battle.locationName,
+            })
+        : cfg?.targetKind === 'BASE'
+        ? i18n.t('tactical.telegrams.airstrikeBaseTitle', {
+            fleet: av?.sourceName ?? '',
+            base: av?.targetName ?? battle.locationName,
+          })
+        : i18n.t('tactical.telegrams.airstrikeFleetTitle', {
+            fleet: av?.sourceName ?? '',
+            target: av?.targetName ?? battle.locationName,
+          });
+    const body =
+      cfg?.targetKind === 'BASE'
+        ? i18n.t('battle.logs.airstrikeTacticalCompleteBase', {
+            source: av?.sourceName ?? '',
+            target: av?.targetName ?? battle.locationName,
+            dmg: av?.totalDamage ?? 0,
+            garrison: av?.garrisonDamage ?? 0,
+            fuel: av?.fuelBurned ?? 0,
+            ammo: av?.ammoBurned ?? 0,
+            enemyAirLost: av?.enemyPlanesLost ?? 0,
+            planesLost: planesLostTotal,
+            sunkNote,
+          })
+        : i18n.t('battle.logs.airstrikeTacticalCompleteFleet', {
+            source: av?.sourceName ?? '',
+            target: av?.targetName ?? battle.locationName,
+            dmg: av?.totalDamage ?? 0,
+            sunkNote,
+            planesLost: planesLostTotal,
+          });
+
+    const telegram = {
+      id: `tg_airstrike_${state.dayCount}_${Date.now()}`,
+      day: state.dayCount,
+      dateStr,
+      title,
+      body,
+      category: 'BATTLE' as const,
+      read: false,
+    };
+
+    return {
+      ...state,
+      ships,
+      fleets,
+      bases,
+      regiments,
+      divisions,
+      admirals,
+      telegrams: [telegram, ...state.telegrams].slice(0, 60),
       activeBattle: null,
     };
   }

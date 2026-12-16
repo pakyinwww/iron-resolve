@@ -93,6 +93,10 @@ describe('land transport', () => {
     const rocRoute = findLandRoute(preWar.bases, 'xian', 'shanghai', 'ROC', preWar.landLineStates);
     expect(rocRoute).toEqual(['xian', 'beiping', 'shanghai']);
 
+    // Middle East overland corridor: Bombay -> Baghdad -> Beirut -> Cairo (1941 RN)
+    const rnRoute = findLandRoute(initial.bases, 'bombay', 'cairo', 'RN', initial.landLineStates);
+    expect(rnRoute).toEqual(['bombay', 'baghdad', 'beirut', 'cairo']);
+
     // Upgrade railway on sf_denver (PLATEAU, initial Lv.1 -> Lv.2)
     const line = LAND_LINES.find((l) => l.id === 'sf_denver')!;
     const daysBefore = getEffectiveLineDays(line, 1);

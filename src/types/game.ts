@@ -607,6 +607,34 @@ export interface LandBattleState {
   landBombersLost?: number;
 }
 
+export type AirstrikeTargetCategory =
+  | 'ARMY'
+  | 'SHIPS'
+  | 'DEPOT'
+  | 'AIRFIELD'
+  | 'BATTERY';
+
+export interface AirstrikeTacticalConfig {
+  sourceKind: 'CARRIER' | 'BASE';
+  targetKind: 'BASE' | 'FLEET';
+  sourceName: string;
+  targetName: string;
+  originX: number;
+  originY: number;
+  sortieStock: AircraftStock;
+  fighters: number;
+  diveBombers: number;
+  torpedoBombers: number;
+  attackPowerPerBomber: number;
+  torpedoRatio: number;
+  weatherMult: number;
+  admiralMult: number;
+  techAirAttack: number;
+  defenderRadarLevel?: number;
+  modelSummary: string;
+  dockedFleetIds: string[];
+}
+
 export interface AirstrikeVisualInfo {
   sourceKind: 'CARRIER' | 'BASE';
   targetKind: 'BASE' | 'FLEET';
@@ -624,6 +652,13 @@ export interface AirstrikeVisualInfo {
   ammoBurned: number;
   modelSummary: string;
   sunkNames: string[];
+  /** Optional interactive airstrike tactical breakdown committed at end of raid */
+  fortDegraded?: boolean;
+  enemyFightersLost?: number;
+  enemyBombersLost?: number;
+  shipDamageMap?: Record<string, number>;
+  sunkShipIds?: string[];
+  allocationMode?: 'AUTO' | 'MANUAL';
 }
 
 export interface ShellVisualInfo {
@@ -661,6 +696,7 @@ export interface BattleState {
   baseCaptured: boolean;
   landBattle?: LandBattleState | null;
   airstrikeVisual?: AirstrikeVisualInfo | null;
+  airstrikeConfig?: AirstrikeTacticalConfig | null;
   shellVisual?: ShellVisualInfo | null;
   alreadyApplied?: boolean;
   logs: BattleLogEntry[];

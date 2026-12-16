@@ -12,11 +12,11 @@ import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
 describe('IRON RESOLVE Global World Engine', () => {
-  it('initializes all 4 scenarios for all 7 global powers with 68 world bases (48 ports + 20 inland)', () => {
+  it('initializes all 4 scenarios for all 8 global powers with 70 world bases (49 ports + 21 inland)', () => {
     for (const sc of SCENARIOS) {
       for (const fac of ALL_FACTIONS) {
         const state = createInitialGameState(sc.id, fac);
-        expect(Object.keys(state.bases)).toHaveLength(68);
+        expect(Object.keys(state.bases)).toHaveLength(70);
         expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(15);
         expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(60);
         expect(state.factions[fac].resources.funds).toBeGreaterThan(0);

@@ -1543,3 +1543,420 @@ export function executeBaseAirstrike(
     battle: baseAirstrikeBattle,
   };
 }
+
+function computeDefenderRadarLevel(completedTechIds: string[]): number {
+  const base = completedTechIds.includes('radar_3')
+    ? 3
+    : completedTechIds.includes('radar_2')
+    ? 2
+    : completedTechIds.includes('radar_1')
+    ? 1
+    : 0;
+  const cicBonus = base >= 1 && completedTechIds.includes('comms_2') ? 1 : 0;
+  return Math.min(3, base + cicBonus);
+}
+
+/**
+ * Initiates an interactive Teitoku II style Tactical Airstrike Battle (like Shore Bombardment)
+ * for a Carrier Fleet airstrike against a hostile Base or Fleet, allowing Auto or Manual
+ * aircraft allocation across Army / Ships / Warehouses / Airfield / AA Batteries.
+ */
+export function initiateDirectAirstrikeBattle(
+  state: GameState,
+  fleetId: string,
+  targetKind: 'BASE' | 'FLEET',
+  targetId: string,
+  mode: AirstrikeMode = 'ALL',
+  customSortieStock?: AircraftStock | null
+): GameState | null {
+  const ready = checkAirstrikeReadiness(state, fleetId, mode);
+  if (!ready.ok) return null;
+
+  const fleet = state.fleets[fleetId];
+  const facState = state.factions[fleet.faction];
+  const techIds = facState?.completedTechIds ?? [];
+  const tech = getFactionTechBonuses(techIds);
+  const customModels = facState?.customAircraftModels;
+  const activeCustomIds = facState?.activeCustomAircraftIds;
+
+  const targetBase = targetKind === 'BASE' ? state.bases[targetId] : null;
+  const targetFleet = targetKind === 'FLEET' ? state.fleets[targetId] : null;
+
+  if (targetKind === 'BASE') {
+    if (!targetBase || !isHostile(fleet.faction, targetBase.faction, state.scenarioId, state.warPairs)) return null;
+  } else {
+    if (!targetFleet || targetFleet.shipIds.length === 0) return null;
+    if (!isHostile(fleet.faction, targetFleet.faction, state.scenarioId, state.warPairs)) return null;
+  }
+
+  const targetX = targetBase ? targetBase.x : targetFleet!.x;
+  const targetY = targetBase ? targetBase.y : targetFleet!.y;
+  const targetDist = getDistance(fleet.x, fleet.y, targetX, targetY);
+
+  if (!customSortieStock) {
+    const airInfo = getFleetAirGroupInfo(
+      fleet,
+      state.ships,
+      techIds,
+      mode,
+      customModels,
+      activeCustomIds
+    );
+    if (!isTargetInRange(fleet.x, fleet.y, targetX, targetY, airInfo.radiusPx)) {
+      return null;
+    }
+  }
+
+  const sortie = composeSortiePackage(fleet, state.ships, techIds, mode, {
+    targetDistPx: targetDist,
+    customSortieStock,
+    customModels,
+    activeCustomIds,
+  });
+
+  if (sortie.strikeBombers <= 0 || sortie.radiusPx <= 0 || targetDist > sortie.radiusPx) {
+    return null;
+  }
+
+  // Compute weighted attack power per bomber
+  let strikePower = 0;
+  for (const [mid, cnt] of Object.entries(sortie.stock)) {
+    if (cnt <= 0) continue;
+    const m = findAircraftModel(mid, customModels);
+    if (!m) continue;
+    if (m.role === 'DIVE_BOMBER') strikePower += cnt * 6.8 * m.attackPower;
+    else if (m.role === 'TORPEDO_BOMBER') strikePower += cnt * 7.6 * m.attackPower;
+  }
+
+  const totalBombers = sortie.diveBombers + sortie.torpedoBombers;
+  const attackPowerPerBomber = strikePower / Math.max(1, totalBombers);
+  const torpedoRatio = sortie.torpedoBombers / Math.max(1, totalBombers);
+  const weatherMult =
+    state.weatherGlobal === 'TYPHOON' ? 0.65 : state.weatherGlobal === 'MONSOON' ? 0.85 : 1.0;
+  const atkAdmiral = fleet.admiralId ? state.admirals[fleet.admiralId] : null;
+  const admMult = atkAdmiral ? 0.88 + atkAdmiral.air / 200 : 1.0;
+
+  const bomberModels = sortie.models.filter(
+    (m) => m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'
+  );
+  const modelSummary = bomberModels
+    .map((m) => (i18n.language === 'en' ? m.englishName : m.name))
+    .join(' + ');
+
+  // Collect docked enemy fleets if attacking a base
+  const dockedFleets =
+    targetKind === 'BASE' && targetBase
+      ? Object.values(state.fleets).filter(
+          (f) =>
+            f.baseId === targetBase.id &&
+            f.shipIds.length > 0 &&
+            isHostile(fleet.faction, f.faction, state.scenarioId, state.warPairs)
+        )
+      : [];
+  const defenderShipIds =
+    targetKind === 'FLEET' && targetFleet
+      ? targetFleet.shipIds
+      : dockedFleets.flatMap((f) => f.shipIds);
+
+  const fleetName = getFleetName(fleet);
+  const targetLabelName = targetBase ? getBaseName(targetBase) : getFleetName(targetFleet!);
+  const enemyFighters =
+    targetKind === 'BASE' && targetBase
+      ? targetBase.landFighters +
+        defenderShipIds.reduce((s, sid) => s + (state.ships[sid]?.airWing.fighters ?? 0), 0)
+      : defenderShipIds.reduce((s, sid) => s + (state.ships[sid]?.airWing.fighters ?? 0), 0);
+
+  const battle: BattleState = {
+    id: `airstrike_${state.dayCount}_${Date.now()}`,
+    battleType: 'AIRSTRIKE',
+    locationName: targetLabelName || i18n.t('battle.locationOpenSea'),
+    locationX: targetX,
+    locationY: targetY,
+    baseId: targetBase ? targetBase.id : null,
+    attackerBaseId: null,
+    attackerFaction: fleet.faction,
+    defenderFaction: targetBase ? targetBase.faction : targetFleet!.faction,
+    attackerFleetId: fleet.id,
+    defenderFleetId: targetFleet ? targetFleet.id : null,
+    phase: 'AIR',
+    stance: 'CARRIER_STANDOFF',
+    isNight: false,
+    weather: mapWeatherToBattle(state.weatherGlobal),
+    reconWinner: fleet.faction,
+    attackerReconScore: 65,
+    defenderReconScore: 35,
+    attackerShips: buildPostStrikeSnapshots(fleet.shipIds, state.ships, state.ships),
+    defenderShips: buildPostStrikeSnapshots(defenderShipIds, state.ships, state.ships),
+    baseDamageDealt: 0,
+    garrisonDamageDealt: 0,
+    baseCaptured: false,
+    landBattle: null,
+    airstrikeConfig: {
+      sourceKind: 'CARRIER',
+      targetKind,
+      sourceName: fleetName,
+      targetName: targetLabelName,
+      originX: fleet.x,
+      originY: fleet.y,
+      sortieStock: { ...sortie.stock },
+      fighters: sortie.fighters,
+      diveBombers: sortie.diveBombers,
+      torpedoBombers: sortie.torpedoBombers,
+      attackPowerPerBomber,
+      torpedoRatio,
+      weatherMult,
+      admiralMult: admMult,
+      techAirAttack: tech.airAttack,
+      defenderRadarLevel: computeDefenderRadarLevel(
+        state.factions[targetBase ? targetBase.faction : targetFleet!.faction]?.completedTechIds ?? []
+      ),
+      modelSummary,
+      dockedFleetIds: dockedFleets.map((f) => f.id),
+    },
+    airstrikeVisual: {
+      sourceKind: 'CARRIER',
+      targetKind,
+      sourceName: fleetName,
+      targetName: targetLabelName,
+      fighters: sortie.fighters,
+      diveBombers: sortie.diveBombers,
+      torpedoBombers: sortie.torpedoBombers,
+      enemyFighters,
+      planesLost: 0,
+      enemyPlanesLost: 0,
+      totalDamage: 0,
+      garrisonDamage: 0,
+      fuelBurned: 0,
+      ammoBurned: 0,
+      modelSummary,
+      sunkNames: [],
+    },
+    alreadyApplied: false,
+    logs: [
+      {
+        phase: 'AIR',
+        text: i18n.t('battle.logs.airstrikeTacticalStart', {
+          source: fleetName,
+          target: targetLabelName,
+          bombers: totalBombers,
+          fighters: sortie.fighters,
+        }),
+        highlight: fleet.faction,
+      },
+    ],
+    animationSeed: state.dayCount * 173 + Math.round(targetX),
+  };
+
+  const fleets = cloneFleets(state.fleets);
+  fleets[fleetId].lastAirstrikeDay = state.dayCount;
+
+  return {
+    ...state,
+    speed: 0,
+    fleets,
+    activeBattle: battle,
+  };
+}
+
+/**
+ * Initiates an interactive Teitoku II style Tactical Airstrike Battle for a Base Air Corps
+ * strike against a hostile Base or Fleet.
+ */
+export function initiateBaseAirstrikeBattle(
+  state: GameState,
+  baseId: string,
+  targetKind: 'BASE' | 'FLEET',
+  targetId: string,
+  mode: AirstrikeMode = 'ALL',
+  customSortieStock?: AircraftStock | null
+): GameState | null {
+  const ready = checkBaseAirstrikeReadiness(state, baseId, mode);
+  if (!ready.ok) return null;
+
+  const rawOrigin = state.bases[baseId];
+  const facState = state.factions[rawOrigin.faction];
+  const techIds = facState?.completedTechIds ?? [];
+  const tech = getFactionTechBonuses(techIds);
+  const customModels = facState?.customAircraftModels;
+  const activeCustomIds = facState?.activeCustomAircraftIds;
+
+  const targetBase = targetKind === 'BASE' ? state.bases[targetId] : null;
+  const targetFleet = targetKind === 'FLEET' ? state.fleets[targetId] : null;
+
+  if (targetKind === 'BASE') {
+    if (!targetBase || targetBase.id === baseId) return null;
+    if (!isHostile(rawOrigin.faction, targetBase.faction, state.scenarioId, state.warPairs)) return null;
+  } else {
+    if (!targetFleet || targetFleet.shipIds.length === 0) return null;
+    if (!isHostile(rawOrigin.faction, targetFleet.faction, state.scenarioId, state.warPairs)) return null;
+  }
+
+  const targetX = targetBase ? targetBase.x : targetFleet!.x;
+  const targetY = targetBase ? targetBase.y : targetFleet!.y;
+  const targetDist = getDistance(rawOrigin.x, rawOrigin.y, targetX, targetY);
+
+  if (!customSortieStock) {
+    const airInfo = getBaseAirGroupInfo(
+      rawOrigin,
+      techIds,
+      mode,
+      customModels,
+      activeCustomIds
+    );
+    if (!isTargetInRange(rawOrigin.x, rawOrigin.y, targetX, targetY, airInfo.radiusPx)) {
+      return null;
+    }
+  }
+
+  const sortie = composeBaseSortiePackage(rawOrigin, techIds, mode, {
+    targetDistPx: targetDist,
+    customSortieStock,
+    customModels,
+    activeCustomIds,
+  });
+
+  if (sortie.strikeBombers <= 0 || sortie.radiusPx <= 0 || targetDist > sortie.radiusPx) {
+    return null;
+  }
+
+  let strikePower = 0;
+  for (const [mid, cnt] of Object.entries(sortie.stock)) {
+    if (cnt <= 0) continue;
+    const m = findAircraftModel(mid, customModels);
+    if (!m) continue;
+    if (m.role === 'DIVE_BOMBER') strikePower += cnt * 6.8 * m.attackPower;
+    else if (m.role === 'TORPEDO_BOMBER') strikePower += cnt * 7.6 * m.attackPower;
+  }
+
+  const totalBombers = sortie.diveBombers + sortie.torpedoBombers;
+  const attackPowerPerBomber = strikePower / Math.max(1, totalBombers);
+  const torpedoRatio = sortie.torpedoBombers / Math.max(1, totalBombers);
+  const weatherMult =
+    state.weatherGlobal === 'TYPHOON' ? 0.65 : state.weatherGlobal === 'MONSOON' ? 0.85 : 1.0;
+  const airfieldBonus = 1 + Math.max(0, rawOrigin.airfieldLevel - 1) * 0.04;
+
+  const bomberModels = sortie.models.filter(
+    (m) => m.role === 'DIVE_BOMBER' || m.role === 'TORPEDO_BOMBER'
+  );
+  const modelSummary = bomberModels
+    .map((m) => (i18n.language === 'en' ? m.englishName : m.name))
+    .join(' + ');
+
+  const dockedFleets =
+    targetKind === 'BASE' && targetBase
+      ? Object.values(state.fleets).filter(
+          (f) =>
+            f.baseId === targetBase.id &&
+            f.shipIds.length > 0 &&
+            isHostile(rawOrigin.faction, f.faction, state.scenarioId, state.warPairs)
+        )
+      : [];
+  const defenderShipIds =
+    targetKind === 'FLEET' && targetFleet
+      ? targetFleet.shipIds
+      : dockedFleets.flatMap((f) => f.shipIds);
+
+  const originName = getBaseName(rawOrigin);
+  const targetLabelName = targetBase ? getBaseName(targetBase) : getFleetName(targetFleet!);
+  const enemyFighters =
+    targetKind === 'BASE' && targetBase
+      ? targetBase.landFighters +
+        defenderShipIds.reduce((s, sid) => s + (state.ships[sid]?.airWing.fighters ?? 0), 0)
+      : defenderShipIds.reduce((s, sid) => s + (state.ships[sid]?.airWing.fighters ?? 0), 0);
+
+  const battle: BattleState = {
+    id: `base_airstrike_${state.dayCount}_${Date.now()}`,
+    battleType: 'AIRSTRIKE',
+    locationName: targetLabelName || i18n.t('battle.locationOpenSea'),
+    locationX: targetX,
+    locationY: targetY,
+    baseId: targetBase ? targetBase.id : null,
+    attackerBaseId: rawOrigin.id,
+    attackerFaction: rawOrigin.faction,
+    defenderFaction: targetBase ? targetBase.faction : targetFleet!.faction,
+    attackerFleetId: null,
+    defenderFleetId: targetFleet ? targetFleet.id : null,
+    phase: 'AIR',
+    stance: 'CARRIER_STANDOFF',
+    isNight: false,
+    weather: mapWeatherToBattle(state.weatherGlobal),
+    reconWinner: rawOrigin.faction,
+    attackerReconScore: 65,
+    defenderReconScore: 35,
+    attackerShips: [],
+    defenderShips: buildPostStrikeSnapshots(defenderShipIds, state.ships, state.ships),
+    baseDamageDealt: 0,
+    garrisonDamageDealt: 0,
+    baseCaptured: false,
+    landBattle: null,
+    airstrikeConfig: {
+      sourceKind: 'BASE',
+      targetKind,
+      sourceName: originName,
+      targetName: targetLabelName,
+      originX: rawOrigin.x,
+      originY: rawOrigin.y,
+      sortieStock: { ...sortie.stock },
+      fighters: sortie.fighters,
+      diveBombers: sortie.diveBombers,
+      torpedoBombers: sortie.torpedoBombers,
+      attackPowerPerBomber,
+      torpedoRatio,
+      weatherMult,
+      admiralMult: airfieldBonus,
+      techAirAttack: tech.airAttack,
+      defenderRadarLevel: computeDefenderRadarLevel(
+        state.factions[targetBase ? targetBase.faction : targetFleet!.faction]?.completedTechIds ?? []
+      ),
+      modelSummary,
+      dockedFleetIds: dockedFleets.map((f) => f.id),
+    },
+    airstrikeVisual: {
+      sourceKind: 'BASE',
+      targetKind,
+      sourceName: originName,
+      targetName: targetLabelName,
+      fighters: sortie.fighters,
+      diveBombers: sortie.diveBombers,
+      torpedoBombers: sortie.torpedoBombers,
+      enemyFighters,
+      planesLost: 0,
+      enemyPlanesLost: 0,
+      totalDamage: 0,
+      garrisonDamage: 0,
+      fuelBurned: 0,
+      ammoBurned: 0,
+      modelSummary,
+      sunkNames: [],
+    },
+    alreadyApplied: false,
+    logs: [
+      {
+        phase: 'AIR',
+        text: i18n.t('battle.logs.airstrikeTacticalStart', {
+          source: originName,
+          target: targetLabelName,
+          bombers: totalBombers,
+          fighters: sortie.fighters,
+        }),
+        highlight: rawOrigin.faction,
+      },
+    ],
+    animationSeed: state.dayCount * 193 + Math.round(targetX),
+  };
+
+  const bases = { ...state.bases };
+  bases[rawOrigin.id] = {
+    ...rawOrigin,
+    ammo: Math.max(0, rawOrigin.ammo - BASE_AIRSTRIKE_AMMO_COST),
+    fuel: Math.max(0, rawOrigin.fuel - BASE_AIRSTRIKE_FUEL_COST),
+    lastAirstrikeDay: state.dayCount,
+  };
+
+  return {
+    ...state,
+    speed: 0,
+    bases,
+    activeBattle: battle,
+  };
+}

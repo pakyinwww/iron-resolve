@@ -10,6 +10,10 @@ import { kmToMapPx } from '../../data/landmasses';
 import { createInitialGameState } from '../../data/scenarios';
 import { useGameStore } from '../../store/gameStore';
 import {
+  autoResolveAirstrikeTactical,
+  createAirstrikeTacticalState,
+} from '../airstrikeBattle';
+import {
   autoResolveAmphibiousTactical,
   commitAmphibiousTacticalToBattle,
   createAmphibiousTacticalState,
@@ -377,18 +381,24 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
       .executeTacticalStrike('BASE', enemyTarget.id, { ijn_b5n: 10, ijn_a6m2: 10 });
     expect(strikeOk).toBe(true);
     expect(useGameStore.getState().tacticalTargeting).toBeNull();
-    expect(useGameStore.getState().lastStrikeEffect?.type).toBe('BASE_AIRSTRIKE');
     expect(useGameStore.getState().activeBattle?.battleType).toBe('AIRSTRIKE');
+    expect(useGameStore.getState().activeBattle?.alreadyApplied).toBe(false);
     expect(useGameStore.getState().activeBattle?.airstrikeVisual?.sourceKind).toBe('BASE');
     expect(useGameStore.getState().speed).toBe(0);
 
-    // Stepping & finishing an alreadyApplied AIRSTRIKE battle clears activeBattle without double-applying
-    const fuelAfterStrike = useGameStore.getState().bases[enemyTarget.id].fuel;
-    useGameStore.getState().stepBattle();
+    // Resolve the interactive tactical airstrike, commit, and finish battle
+    const fuelBeforeCommit = useGameStore.getState().bases[enemyTarget.id].fuel;
+    const airSim = createAirstrikeTacticalState(
+      useGameStore.getState(),
+      useGameStore.getState().activeBattle!
+    );
+    const resolvedAir = autoResolveAirstrikeTactical(airSim, () => 0.45);
+    useGameStore.getState().commitAirstrikeBattle(resolvedAir);
     expect(useGameStore.getState().activeBattle?.phase).toBe('RESULT');
+    expect(useGameStore.getState().lastStrikeEffect?.type).toBe('BASE_AIRSTRIKE');
     useGameStore.getState().finishBattle();
     expect(useGameStore.getState().activeBattle).toBeNull();
-    expect(useGameStore.getState().bases[enemyTarget.id].fuel).toBe(fuelAfterStrike);
+    expect(useGameStore.getState().bases[enemyTarget.id].fuel).toBeLessThan(fuelBeforeCommit);
 
     // 4. Execute range-first BASE_FERRY (no pre-selected model) with post-click batch selection
     useGameStore.getState().startBaseFerryTargeting(origin.id);

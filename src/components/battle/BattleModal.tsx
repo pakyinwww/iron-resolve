@@ -6,6 +6,7 @@ import { getShipNameByString, getWeatherLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 import { BattleState, FACTION_META, LandTactic, TacticalStance } from '../../types/game';
 import { AmphibiousTacticalStage } from './AmphibiousTacticalStage';
+import { AirstrikeTacticalStage } from './AirstrikeTacticalStage';
 
 export const BattleModal: React.FC = () => {
   const { t } = useTranslation();
@@ -30,6 +31,8 @@ export const BattleModal: React.FC = () => {
   const lb = battle.landBattle;
   const isInteractiveAmphib =
     battle.phase === 'LAND' && (lb?.mode === 'AMPHIBIOUS' || lb?.mode === 'SHORE_BOMBARD');
+  const isInteractiveAirstrike =
+    isAirstrike && battle.phase === 'AIR' && !battle.alreadyApplied;
 
   const headerTitle = isAirstrike
     ? t('battle.headerTitleAirstrike', { location: battle.locationName })
@@ -178,9 +181,11 @@ export const BattleModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Animated Battle Canvas Stage OR Interactive Top-Land / Bottom-Sea Amphibious Stage */}
+        {/* Animated Battle Canvas Stage OR Interactive Tactical Stage */}
         {isInteractiveAmphib ? (
           <AmphibiousTacticalStage battle={battle} />
+        ) : isInteractiveAirstrike ? (
+          <AirstrikeTacticalStage battle={battle} />
         ) : (
           <div className="relative h-56 w-full shrink-0 border-b-2 border-[#8c6d3f] bg-[#0b1c2e]">
             <BattleStageCanvas battle={battle} />
@@ -575,7 +580,7 @@ export const BattleModal: React.FC = () => {
                 })}
               </button>
             )}
-            {battle.phase === 'AIR' && isAirstrike && (
+            {battle.phase === 'AIR' && isAirstrike && !isInteractiveAirstrike && (
               <button
                 onClick={() => stepBattle()}
                 className="brass-btn rounded px-6 py-2 text-sm shadow"

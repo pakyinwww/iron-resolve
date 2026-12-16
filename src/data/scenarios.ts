@@ -130,6 +130,7 @@ export function createInitialGameState(
     bases['bergen'].faction = 'FRA';
     bases['narvik'].faction = 'FRA';
     bases['warsaw'].faction = 'FRA';
+    bases['beirut'].faction = 'FRA';
   }
   if (scenarioId === 'midway_1942' || scenarioId === 'iron_ocean_1943') {
     bases['manila'].faction = 'IJN';
@@ -786,6 +787,7 @@ export function createInitialGameState(
   addDivision('usn_gar_pearl', '夏威夷守備師', 'USN', 'pearl_harbor', ['INFANTRY', 'ARTILLERY']);
   addDivision('rn_div1', '第8軍團主力師', 'RN', 'cairo', ['ARMOR', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
   addDivision('rn_gar_alamein', '阿拉曼守備旅', 'RN', 'el_alamein', ['INFANTRY', 'INFANTRY']);
+  addDivision('rn_gar_baghdad', '伊拉克守備旅', 'RN', 'baghdad', ['INFANTRY', 'TRUCK']);
   addDivision('rn_gar_singapore', '馬來亞守備師', 'RN', 'singapore', ['INFANTRY']);
   addDivision('roc_div_chongqing', '國軍第1主力軍', 'ROC', 'chongqing', ['INFANTRY', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
   addDivision('roc_div_changsha', '第九戰區長沙守備軍', 'ROC', 'changsha', ['INFANTRY', 'INFANTRY', 'ARTILLERY']);

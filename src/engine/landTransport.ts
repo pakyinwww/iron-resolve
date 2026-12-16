@@ -344,6 +344,60 @@ export const LAND_LINES: LandLine[] = [
       [30.45, 31],
     ],
   },
+  // Middle East & Persian Corridor (India <-> Middle East <-> Caucasus / North Africa)
+  {
+    id: 'bombay_baghdad',
+    from: 'bombay',
+    to: 'baghdad',
+    days: 9,
+    terrain: 'DESERT',
+    initialRailLevel: 0,
+    via: [
+      [72.6, 22.3],
+      [67.0, 25.2],
+      [61.0, 26.2],
+      [56.3, 27.6],
+      [52.5, 29.6],
+      [48.0, 30.8],
+    ],
+  },
+  {
+    id: 'baghdad_baku',
+    from: 'baghdad',
+    to: 'baku',
+    days: 5,
+    terrain: 'MOUNTAIN',
+    initialRailLevel: 0,
+    via: [
+      [46.5, 35.0],
+      [48.5, 37.5],
+      [49.2, 39.2],
+    ],
+  },
+  {
+    id: 'baghdad_beirut',
+    from: 'baghdad',
+    to: 'beirut',
+    days: 4,
+    terrain: 'DESERT',
+    initialRailLevel: 0,
+    via: [
+      [40.2, 33.5],
+      [36.3, 33.5],
+    ],
+  },
+  {
+    id: 'beirut_cairo',
+    from: 'beirut',
+    to: 'cairo',
+    days: 3,
+    terrain: 'DESERT',
+    initialRailLevel: 1,
+    via: [
+      [34.9, 32.1],
+      [33.2, 31.0],
+    ],
+  },
   // Manchuria & East Asia
   {
     id: 'dalian_mukden',

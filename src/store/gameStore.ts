@@ -90,6 +90,10 @@ import {
   syncFactionResourceTotals,
 } from '../engine/economy';
 import {
+  AirstrikeTacticalState,
+  commitAirstrikeTacticalToBattle,
+} from '../engine/airstrikeBattle';
+import {
   AmphibiousTacticalState,
   commitAmphibiousTacticalToBattle,
 } from '../engine/amphibiousBattle';
@@ -103,9 +107,9 @@ import { declareWarPair } from '../engine/diplomacy';
 import { advanceOneDay, getFleetCargoCapacity, getFleetLstCapacity } from '../engine/simulation';
 import { disbandFleetToReserve, transferShipToFleetState } from '../engine/fleetReserve';
 import {
-  executeBaseAirstrike,
-  executeDirectAirstrike,
   executeDirectBombardment,
+  initiateBaseAirstrikeBattle,
+  initiateDirectAirstrikeBattle,
   initiateDirectShoreBombardmentBattle,
 } from '../engine/tacticalStrike';
 import {
@@ -216,6 +220,7 @@ interface GameActions {
   // Battle
   stepBattle: (stance?: TacticalStance, landTactic?: LandTactic) => void;
   commitAmphibiousBattle: (tactical: AmphibiousTacticalState) => void;
+  commitAirstrikeBattle: (tactical: AirstrikeTacticalState) => void;
   finishBattle: () => void;
 
   // Save / Load
@@ -609,7 +614,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
 
     if (targeting.type === 'BASE_AIRSTRIKE') {
       if (!targeting.baseId) return false;
-      const outcome = executeBaseAirstrike(
+      const nextState = initiateBaseAirstrikeBattle(
         state,
         targeting.baseId,
         targetKind,
@@ -617,13 +622,10 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         targeting.airstrikeMode,
         overrideStock ?? targeting.customSortieStock
       );
-      if (!outcome) return false;
+      if (!nextState) return false;
       set({
-        ...outcome.nextState,
-        speed: outcome.battle ? 0 : outcome.nextState.speed,
-        activeBattle: outcome.battle ?? outcome.nextState.activeBattle,
+        ...nextState,
         tacticalTargeting: null,
-        lastStrikeEffect: outcome.effect,
       });
       return true;
     }
@@ -642,17 +644,24 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       return true;
     }
 
-    const outcome =
-      targeting.type === 'SHELL'
-        ? executeDirectBombardment(state, targeting.fleetId, targetKind, targetId)
-        : executeDirectAirstrike(
-            state,
-            targeting.fleetId,
-            targetKind,
-            targetId,
-            targeting.airstrikeMode,
-            targeting.customSortieStock
-          );
+    if (targeting.type === 'AIRSTRIKE') {
+      const nextState = initiateDirectAirstrikeBattle(
+        state,
+        targeting.fleetId,
+        targetKind,
+        targetId,
+        targeting.airstrikeMode,
+        overrideStock ?? targeting.customSortieStock
+      );
+      if (!nextState) return false;
+      set({
+        ...nextState,
+        tacticalTargeting: null,
+      });
+      return true;
+    }
+
+    const outcome = executeDirectBombardment(state, targeting.fleetId, targetKind, targetId);
 
     if (!outcome) return false;
 
@@ -1995,6 +2004,63 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       }
     }
     set({ activeBattle: updated });
+  },
+
+  commitAirstrikeBattle: (tactical) => {
+    const state = get();
+    if (!state.activeBattle) return;
+    const updated = commitAirstrikeTacticalToBattle(state.activeBattle, tactical);
+    const av = updated.airstrikeVisual;
+    const cfg = updated.airstrikeConfig;
+    const sunkNote =
+      av && av.sunkNames.length > 0
+        ? i18n.t('tactical.telegrams.sunkNote', { ships: av.sunkNames.join('、') })
+        : '';
+
+    updated.logs.push({
+      phase: 'AIR',
+      text:
+        tactical.targetKind === 'BASE'
+          ? i18n.t('battle.logs.airstrikeTacticalCompleteBase', {
+              source: av?.sourceName ?? '',
+              target: av?.targetName ?? updated.locationName,
+              dmg: av?.totalDamage ?? 0,
+              garrison: av?.garrisonDamage ?? 0,
+              fuel: av?.fuelBurned ?? 0,
+              ammo: av?.ammoBurned ?? 0,
+              enemyAirLost: av?.enemyPlanesLost ?? 0,
+              planesLost: av?.planesLost ?? 0,
+              sunkNote,
+            })
+          : i18n.t('battle.logs.airstrikeTacticalCompleteFleet', {
+              source: av?.sourceName ?? '',
+              target: av?.targetName ?? updated.locationName,
+              dmg: av?.totalDamage ?? 0,
+              sunkNote,
+              planesLost: av?.planesLost ?? 0,
+            }),
+      highlight: av && av.sunkNames.length > 0 ? 'CRITICAL' : updated.attackerFaction,
+    });
+
+    const strikeEffect = cfg
+      ? {
+          id: Date.now(),
+          type: (cfg.sourceKind === 'BASE' ? 'BASE_AIRSTRIKE' : 'AIRSTRIKE') as
+            | 'BASE_AIRSTRIKE'
+            | 'AIRSTRIKE',
+          fromX: cfg.originX,
+          fromY: cfg.originY,
+          toX: updated.locationX,
+          toY: updated.locationY,
+          label: i18n.t('tactical.effects.airstrikeLabel', { dmg: av?.totalDamage ?? 0 }),
+          timestamp: Date.now(),
+        }
+      : state.lastStrikeEffect;
+
+    set({
+      activeBattle: updated,
+      lastStrikeEffect: strikeEffect,
+    });
   },
 
   finishBattle: () => {
