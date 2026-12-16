@@ -597,6 +597,7 @@ export function createInitialGameState(
     activeBattle: null,
     selectedBaseId: FACTION_META[playerFaction].hqBaseId,
     selectedFleetId: firstPlayerFleet?.id ?? null,
+    selectedDivisionId: null,
     activePanel: 'NONE',
     winner: null,
   };

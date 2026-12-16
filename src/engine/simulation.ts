@@ -381,10 +381,10 @@ export function advanceOneDay(prevState: GameState): GameState {
           const shipFood = sh.shipClass === 'BB' || sh.shipClass === 'CV' ? 4 : 2;
           base.food = Math.max(0, (base.food ?? 0) - shipFood);
 
-          // Replenish aircraft using national aluminum
+          // Replenish carrier aircraft using national aluminum
           const currentPlanes =
             sh.airWing.fighters + sh.airWing.diveBombers + sh.airWing.torpedoBombers;
-          if (currentPlanes < sh.airWing.maxCapacity && factions[fleet.faction].resources.aluminum >= 20) {
+          if (sh.airWing.maxCapacity > 0 && currentPlanes < sh.airWing.maxCapacity && factions[fleet.faction].resources.aluminum >= 20) {
             const add = Math.min(4, sh.airWing.maxCapacity - currentPlanes);
             sh.airWing.fighters += Math.ceil(add * 0.4);
             sh.airWing.diveBombers += Math.floor(add * 0.3);
@@ -393,6 +393,15 @@ export function advanceOneDay(prevState: GameState): GameState {
               add - Math.ceil(add * 0.4) - Math.floor(add * 0.3)
             );
             factions[fleet.faction].resources.aluminum -= add * 5;
+          }
+
+          // Replenish reconnaissance seaplanes using national aluminum
+          const maxSeaplanes = sh.airWing.maxSeaplanes ?? 0;
+          const curSeaplanes = sh.airWing.seaplanes ?? 0;
+          if (maxSeaplanes > 0 && curSeaplanes < maxSeaplanes && factions[fleet.faction].resources.aluminum >= 10) {
+            const addSp = Math.min(2, maxSeaplanes - curSeaplanes);
+            sh.airWing.seaplanes = curSeaplanes + addSp;
+            factions[fleet.faction].resources.aluminum -= addSp * 4;
           }
         }
         // Refuel/rearm done; evaluate standing order if docked & IDLE
@@ -678,8 +687,17 @@ export function advanceOneDay(prevState: GameState): GameState {
     outer: for (const af of axisAtSea) {
       for (const lf of alliesAtSea) {
         if (!isHostile(af.faction, lf.faction, prevState.scenarioId)) continue;
+        const afSeaplanes = af.shipIds.reduce(
+          (sum, id) => sum + (ships[id]?.airWing.seaplanes ?? 0),
+          0
+        );
+        const lfSeaplanes = lf.shipIds.reduce(
+          (sum, id) => sum + (ships[id]?.airWing.seaplanes ?? 0),
+          0
+        );
+        const seaplaneBonus = Math.min(24, (afSeaplanes + lfSeaplanes) * 2);
         const interceptRadius =
-          af.mission === 'PATROL' || lf.mission === 'PATROL' ? 68 : 42;
+          (af.mission === 'PATROL' || lf.mission === 'PATROL' ? 68 : 42) + seaplaneBonus;
         if (getDistance(af.x, af.y, lf.x, lf.y) < interceptRadius) {
           const playerIsAxis =
             prevState.playerFaction === 'IJN' || prevState.playerFaction === 'KMS';

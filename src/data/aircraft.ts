@@ -495,6 +495,113 @@ export const AIRCRAFT_MODELS: AircraftModel[] = [
     attackPower: 1.42,
     requiredTechId: 'air_2',
   },
+
+  // ================= SEAPLANES (RECON & ASW ONLY) =================
+  {
+    id: 'ijn_e13a',
+    name: '零式水上偵察機 (E13A)',
+    englishName: 'E13A Jake',
+    faction: 'IJN',
+    role: 'SEAPLANE',
+    combatRadiusKm: 750,
+    combatRadiusPx: 165,
+    attackPower: 1.0,
+  },
+  {
+    id: 'ijn_e16a',
+    name: '瑞雲水上偵察機 (E16A)',
+    englishName: 'E16A Zuiun',
+    faction: 'IJN',
+    role: 'SEAPLANE',
+    combatRadiusKm: 920,
+    combatRadiusPx: 200,
+    attackPower: 1.25,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'usn_os2u',
+    name: 'OS2U 翠鳥水上偵察機',
+    englishName: 'OS2U Kingfisher',
+    faction: 'USN',
+    role: 'SEAPLANE',
+    combatRadiusKm: 650,
+    combatRadiusPx: 145,
+    attackPower: 1.0,
+  },
+  {
+    id: 'usn_sc1',
+    name: 'SC-1 海鷹水上偵察機',
+    englishName: 'SC-1 Seahawk',
+    faction: 'USN',
+    role: 'SEAPLANE',
+    combatRadiusKm: 880,
+    combatRadiusPx: 192,
+    attackPower: 1.25,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'rn_walrus',
+    name: '海象式水上偵察機',
+    englishName: 'Supermarine Walrus',
+    faction: 'RN',
+    role: 'SEAPLANE',
+    combatRadiusKm: 600,
+    combatRadiusPx: 135,
+    attackPower: 1.0,
+  },
+  {
+    id: 'rn_seaotter',
+    name: '海獺式水上偵察機',
+    englishName: 'Sea Otter',
+    faction: 'RN',
+    role: 'SEAPLANE',
+    combatRadiusKm: 820,
+    combatRadiusPx: 180,
+    attackPower: 1.25,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'kms_ar196',
+    name: 'Ar 196 水上偵察機',
+    englishName: 'Arado Ar 196',
+    faction: 'KMS',
+    role: 'SEAPLANE',
+    combatRadiusKm: 680,
+    combatRadiusPx: 150,
+    attackPower: 1.0,
+  },
+  {
+    id: 'kms_ar196_a5',
+    name: 'Ar 196A-5 改良水偵',
+    englishName: 'Arado Ar 196A-5',
+    faction: 'KMS',
+    role: 'SEAPLANE',
+    combatRadiusKm: 860,
+    combatRadiusPx: 188,
+    attackPower: 1.25,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'ussr_kor1',
+    name: 'KOR-1 水上偵察機',
+    englishName: 'Beriev KOR-1',
+    faction: 'USSR',
+    role: 'SEAPLANE',
+    combatRadiusKm: 580,
+    combatRadiusPx: 130,
+    attackPower: 1.0,
+  },
+  {
+    id: 'ussr_kor2',
+    name: 'KOR-2 水上偵察機',
+    englishName: 'Beriev KOR-2',
+    faction: 'USSR',
+    role: 'SEAPLANE',
+    combatRadiusKm: 780,
+    combatRadiusPx: 172,
+    attackPower: 1.25,
+    requiredTechId: 'air_1',
+  },
 ];
 
 /**
@@ -519,9 +626,11 @@ export interface FleetAirGroupInfo {
   fighterModel: AircraftModel;
   diveBomberModel: AircraftModel;
   torpedoBomberModel: AircraftModel;
+  seaplaneModel: AircraftModel;
   fighters: number;
   diveBombers: number;
   torpedoBombers: number;
+  seaplanes: number;
   /** Effective combat radius in map pixels for the selected airstrike mode. */
   radiusPx: number;
   /** Effective combat radius in km for the selected airstrike mode. */
@@ -550,10 +659,12 @@ export function getFleetAirGroupInfo(
   const fighterModel = getActiveAircraftModel(fleet.faction, 'FIGHTER', completedTechIds);
   const diveBomberModel = getActiveAircraftModel(fleet.faction, 'DIVE_BOMBER', completedTechIds);
   const torpedoBomberModel = getActiveAircraftModel(fleet.faction, 'TORPEDO_BOMBER', completedTechIds);
+  const seaplaneModel = getActiveAircraftModel(fleet.faction, 'SEAPLANE', completedTechIds);
 
   let fighters = 0;
   let diveBombers = 0;
   let torpedoBombers = 0;
+  let seaplanes = 0;
 
   for (const sid of fleet.shipIds) {
     const sh = ships[sid];
@@ -561,6 +672,7 @@ export function getFleetAirGroupInfo(
     fighters += sh.airWing.fighters;
     diveBombers += sh.airWing.diveBombers;
     torpedoBombers += sh.airWing.torpedoBombers;
+    seaplanes += sh.airWing.seaplanes ?? 0;
   }
 
   const activeBomberModels: AircraftModel[] = [];
@@ -609,9 +721,11 @@ export function getFleetAirGroupInfo(
     fighterModel,
     diveBomberModel,
     torpedoBomberModel,
+    seaplaneModel,
     fighters,
     diveBombers,
     torpedoBombers,
+    seaplanes,
     radiusPx,
     radiusKm,
     strikeBombers,

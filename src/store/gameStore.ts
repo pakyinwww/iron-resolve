@@ -46,9 +46,12 @@ import {
   MAX_REGIMENTS_PER_DIVISION,
 } from '../engine/army';
 import {
+  BASE_AIRCRAFT_PRODUCTION,
+  BASE_SUPPLY_PRODUCTION,
   getBaseMaxFood,
   getBaseMaxStockpile,
   getFacilityUpgradeCost,
+  getRequiredIndustryLevelForShip,
   getRequiredPortLevel,
   hydrateBaseEconomy,
   syncFactionResourceTotals,
@@ -85,6 +88,7 @@ interface GameActions {
   tickDay: () => void;
   selectBase: (baseId: string | null) => void;
   selectFleet: (fleetId: string | null) => void;
+  selectDivision: (divisionId: string | null) => void;
   setActivePanel: (panel: GameState['activePanel']) => void;
 
   // Fleet commands
@@ -121,6 +125,7 @@ interface GameActions {
     facility: BaseFacilityKey
   ) => void;
   recruitBaseAircraft: (baseId: string, type: 'fighters' | 'bombers', count: number) => void;
+  produceBaseSupplies: (baseId: string, type: 'ammo' | 'fuel') => void;
   buildRegiment: (type: RegimentType, baseId: string) => void;
   createDivision: (name: string, baseId: string, regimentIds?: string[]) => void;
   assignRegimentToDivision: (regimentId: string, divisionId: string | null) => void;
@@ -247,11 +252,22 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
           : null,
     })),
 
+  selectDivision: (divisionId) =>
+    set({
+      selectedDivisionId: divisionId,
+      activePanel: divisionId ? 'ARMY' : 'NONE',
+      tacticalTargeting: null,
+    }),
+
   setActivePanel: (panel) =>
     set(() => ({
       activePanel: panel,
       ...(panel === 'FLEET'
         ? { selectedFleetId: null, tacticalTargeting: null }
+        : panel === 'BASE'
+        ? { selectedBaseId: null, tacticalTargeting: null }
+        : panel === 'ARMY'
+        ? { selectedDivisionId: null, tacticalTargeting: null }
         : {}),
     })),
 
@@ -644,6 +660,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const base = state.bases[baseId];
     if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
     if (base.portLevel < getRequiredPortLevel(bp.shipClass)) return;
+    if ((base.industryLevel ?? 1) < getRequiredIndustryLevelForShip(bp.shipClass)) return;
 
     if (
       fState.resources.funds < bp.buildCost.funds ||
@@ -770,9 +787,12 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const state = get();
     const base = state.bases[baseId];
     const fState = state.factions[state.playerFaction];
+    const spec = BASE_AIRCRAFT_PRODUCTION[type];
     if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
-    const costFunds = count * 45;
-    const costAl = count * 18;
+    if (base.airfieldLevel < spec.requiredAirfieldLevel) return;
+    if ((base.industryLevel ?? 1) < spec.requiredIndustryLevel) return;
+    const costFunds = Math.round((spec.funds / spec.count) * count);
+    const costAl = Math.round((spec.aluminum / spec.count) * count);
     if (fState.resources.funds < costFunds || base.stockpile.aluminum < costAl) return;
 
     const nextBases = {
@@ -794,6 +814,53 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         resources: {
           ...fState.resources,
           funds: fState.resources.funds - costFunds,
+        },
+      },
+    };
+
+    set({
+      bases: nextBases,
+      factions: syncFactionResourceTotals(nextFactions, nextBases),
+    });
+  },
+
+  produceBaseSupplies: (baseId, type) => {
+    const state = get();
+    const base = state.bases[baseId];
+    const fState = state.factions[state.playerFaction];
+    const spec = BASE_SUPPLY_PRODUCTION[type];
+    if (!base || base.faction !== state.playerFaction || !base.stockpile) return;
+    if ((base.industryLevel ?? 1) < spec.requiredIndustryLevel) return;
+    if (type === 'ammo' && base.ammo >= base.maxAmmo) return;
+    if (type === 'fuel' && base.fuel >= base.maxFuel) return;
+    if (
+      fState.resources.funds < spec.funds ||
+      base.stockpile.steel < spec.steel ||
+      base.stockpile.oil < spec.oil
+    ) {
+      return;
+    }
+
+    const nextBases = {
+      ...state.bases,
+      [baseId]: {
+        ...base,
+        ammo: type === 'ammo' ? Math.min(base.maxAmmo, base.ammo + spec.amount) : base.ammo,
+        fuel: type === 'fuel' ? Math.min(base.maxFuel, base.fuel + spec.amount) : base.fuel,
+        stockpile: {
+          ...base.stockpile,
+          steel: base.stockpile.steel - spec.steel,
+          oil: base.stockpile.oil - spec.oil,
+        },
+      },
+    };
+    const nextFactions = {
+      ...state.factions,
+      [state.playerFaction]: {
+        ...fState,
+        resources: {
+          ...fState.resources,
+          funds: fState.resources.funds - spec.funds,
         },
       },
     };
@@ -1096,6 +1163,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         activeBattle: state.activeBattle,
         selectedBaseId: state.selectedBaseId,
         selectedFleetId: state.selectedFleetId,
+        selectedDivisionId: state.selectedDivisionId,
         activePanel: state.activePanel,
         winner: state.winner,
       };
@@ -1118,6 +1186,10 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       };
       parsed.regiments ??= {};
       parsed.divisions ??= {};
+      parsed.selectedDivisionId ??= null;
+      if ((parsed.activePanel as string) === 'SHIPYARD') {
+        parsed.activePanel = 'BASE';
+      }
       if (!parsed.factions.USSR) {
         const initial = createInitialGameState(parsed.scenarioId, 'USSR');
         parsed.factions.USSR = initial.factions.USSR;

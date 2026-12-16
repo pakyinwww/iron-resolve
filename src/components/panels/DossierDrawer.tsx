@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { LandTransport } from './LandTransport';
 import { ArmyDivisionsPanel } from './ArmyDivisionsPanel';
+import { BaseProductionPanel } from './BaseProductionPanel';
 import { StandingOrderEditor } from './StandingOrderEditor';
 import {
   Anchor,
@@ -12,6 +13,7 @@ import {
   Droplets,
   Flame,
   FlaskConical,
+  MapPin,
   Navigation,
   Package,
   Plane,
@@ -19,24 +21,20 @@ import {
   Radio,
   Shield,
   Ship,
-  Sparkles,
   Swords,
-  Users,
-  Wrench,
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getFleetAirGroupInfo } from '../../data/aircraft';
-import { SHIP_BLUEPRINTS } from '../../data/ships';
 import { TECH_TREE } from '../../data/tech';
 import { estimateRouteDays, findSeaRoute } from '../../engine/pathfinding';
+import { LAND_LINES } from '../../engine/landTransport';
 import { getFleetCargoCapacity, getFleetLstCapacity, getFleetSpeed } from '../../engine/simulation';
 import { getFleetBombardRange } from '../../engine/tacticalStrike';
 import {
   getBaseDailyFoodOutput,
   getBaseEffectiveDailyOutput,
   getFacilityUpgradeCost,
-  getRequiredPortLevel,
 } from '../../engine/economy';
 import { BaseFacilityKey } from '../../types/game';
 import {
@@ -45,10 +43,8 @@ import {
   getAdmiralRank,
   getBaseName,
   getBaseRegion,
-  getBlueprintName,
   getFleetName,
   getMissionLabel,
-  getShipClassLabel,
   getShipClassName,
   getShipName,
   getTechDescription,
@@ -82,12 +78,184 @@ export const DossierDrawer: React.FC = () => {
         {activePanel === 'BASE' && <BasePanel />}
         {activePanel === 'ARMY' && <ArmyCommandPanel />}
         {activePanel === 'FLEET' && <FleetPanel />}
-        {activePanel === 'SHIPYARD' && <ShipyardPanel />}
         {activePanel === 'LOGISTICS' && <LogisticsPanel />}
         {activePanel === 'TECH' && <TechPanel />}
         {activePanel === 'INTEL' && <IntelPanel />}
       </div>
     </aside>
+  );
+};
+
+/* ==================== BASE LIST VIEW ==================== */
+const BaseListView: React.FC = () => {
+  const { t } = useTranslation();
+  const bases = useGameStore((s) => s.bases);
+  const fleets = useGameStore((s) => s.fleets);
+  const divisions = useGameStore((s) => s.divisions);
+  const playerFaction = useGameStore((s) => s.playerFaction);
+  const scenarioId = useGameStore((s) => s.scenarioId);
+  const selectBase = useGameStore((s) => s.selectBase);
+
+  const [filter, setFilter] = useState<'ALL' | 'FRONTLINE'>('ALL');
+
+  const isFrontlineBase = (baseId: string): boolean => {
+    const b = bases[baseId];
+    if (!b) return false;
+    const hostileLand = LAND_LINES.some((l) => {
+      if (l.depot) return false;
+      const otherId = l.from === baseId ? l.to : l.to === baseId ? l.from : null;
+      if (!otherId) return false;
+      const other = bases[otherId];
+      return Boolean(other && isHostile(other.faction, playerFaction, scenarioId));
+    });
+    if (hostileLand) return true;
+    return b.neighbors.some((nId) => {
+      const other = bases[nId];
+      return Boolean(other && isHostile(other.faction, playerFaction, scenarioId));
+    });
+  };
+
+  const playerBases = Object.values(bases)
+    .filter((b) => b.faction === playerFaction)
+    .map((b) => ({ base: b, frontline: isFrontlineBase(b.id) }))
+    .sort((a, b) => {
+      if (a.base.isHQ !== b.base.isHQ) return a.base.isHQ ? -1 : 1;
+      if (a.frontline !== b.frontline) return a.frontline ? -1 : 1;
+      return b.base.strategicValue - a.base.strategicValue;
+    });
+
+  const frontlineCount = playerBases.filter((item) => item.frontline).length;
+  const totalVp = playerBases.reduce((sum, item) => sum + item.base.strategicValue, 0);
+  const visibleBases =
+    filter === 'FRONTLINE' ? playerBases.filter((item) => item.frontline) : playerBases;
+
+  return (
+    <div className="space-y-3">
+      <div className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3">
+        <div className="flex items-center justify-between font-bold text-[#102136]">
+          <span className="flex items-center gap-1.5 text-sm">
+            <MapPin className="h-4 w-4 text-[#8c6d3f]" />
+            {t('panels.base.listTitle', { count: playerBases.length })}
+          </span>
+          <span className="font-mono text-[11px] text-[#5e4d36]">
+            {t('panels.base.listSummary', { count: playerBases.length, vp: totalVp })}
+          </span>
+        </div>
+        <p className="mt-1.5 text-[11px] text-[#5e4d36]">{t('panels.base.listHint')}</p>
+
+        <div className="mt-2.5 flex gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFilter('ALL')}
+            className={`rounded px-2.5 py-1 text-[11px] font-bold transition-colors ${
+              filter === 'ALL'
+                ? 'bg-[#102136] text-[#f5d57a]'
+                : 'border border-[#8c6d3f]/40 bg-[#faf3e3] text-[#5e4d36] hover:bg-[#efe4cc]'
+            }`}
+          >
+            {t('panels.base.filterAll', { count: playerBases.length })}
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('FRONTLINE')}
+            className={`rounded px-2.5 py-1 text-[11px] font-bold transition-colors ${
+              filter === 'FRONTLINE'
+                ? 'bg-[#8c1925] text-white'
+                : 'border border-[#8c6d3f]/40 bg-[#faf3e3] text-[#5e4d36] hover:bg-[#efe4cc]'
+            }`}
+          >
+            {t('panels.base.filterFrontline', { count: frontlineCount })}
+          </button>
+        </div>
+      </div>
+
+      {visibleBases.length === 0 ? (
+        <div className="rounded border border-[#8c6d3f]/30 bg-[#faf3e3] p-3 text-[11px] text-[#5e4d36]">
+          {t('panels.base.noBases')}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {visibleBases.map(({ base: b, frontline }) => {
+            const divCount = Object.values(divisions ?? {}).filter((d) => d.baseId === b.id).length;
+            const fleetCount = Object.values(fleets).filter((f) => f.baseId === b.id).length;
+            const fuelPct = Math.round((b.fuel / Math.max(1, b.maxFuel)) * 100);
+            const ammoPct = Math.round((b.ammo / Math.max(1, b.maxAmmo)) * 100);
+            const foodPct = Math.round(((b.food ?? 0) / Math.max(1, b.maxFood ?? 4000)) * 100);
+
+            return (
+              <button
+                key={b.id}
+                onClick={() => selectBase(b.id)}
+                className="group w-full rounded border border-[#8c6d3f]/45 bg-[#fffaf0] p-3 text-left transition-all hover:border-[#102136] hover:bg-[#faf3e3] hover:shadow-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 truncate text-sm font-bold text-[#102136]">
+                    <MapPin className="h-4 w-4 shrink-0 text-[#8c6d3f]" />
+                    <span className="truncate" style={{ fontFamily: 'var(--font-serif)' }}>
+                      {getBaseName(b)}
+                    </span>
+                    {b.isHQ && (
+                      <span className="rounded bg-[#c5a059] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#102136]">
+                        {t('panels.base.hqBadge')}
+                      </span>
+                    )}
+                    {frontline && (
+                      <span className="rounded bg-[#b82936]/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#9e1f2b]">
+                        {t('panels.base.frontlineBadge')}
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span className="rounded bg-[#efe4cc] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#5e4d36]">
+                      {b.strategicValue} VP
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[#8c6d3f] transition-transform group-hover:translate-x-0.5 group-hover:text-[#102136]" />
+                  </div>
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#5e4d36]">
+                  <span className="truncate">{getBaseRegion(b)}</span>
+                  <span className="shrink-0 font-mono text-[10px]">
+                    {t('panels.base.listUnitsSummary', {
+                      divs: divCount,
+                      fleets: fleetCount,
+                    })}
+                  </span>
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#6b5a42]">
+                  <span>
+                    {b.portLevel > 0
+                      ? t('panels.base.listFacilityPort', {
+                          port: b.portLevel,
+                          air: b.airfieldLevel,
+                          factory: b.factoryLevel ?? 0,
+                        })
+                      : t('panels.base.listFacilityInland', {
+                          air: b.airfieldLevel,
+                          factory: b.factoryLevel ?? 0,
+                        })}
+                  </span>
+                  <span
+                    className={
+                      fuelPct < 30 || ammoPct < 30 || foodPct < 30
+                        ? 'font-bold text-[#b82936]'
+                        : 'text-[#3a6b4c]'
+                    }
+                  >
+                    {t('panels.base.listSupplyPct', {
+                      fuel: fuelPct,
+                      ammo: ammoPct,
+                      food: foodPct,
+                    })}
+                  </span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -99,14 +267,14 @@ const BasePanel: React.FC = () => {
   const fleets = useGameStore((s) => s.fleets);
   const playerFaction = useGameStore((s) => s.playerFaction);
   const selectFleet = useGameStore((s) => s.selectFleet);
+  const selectDivision = useGameStore((s) => s.selectDivision);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const divisions = useGameStore((s) => s.divisions);
   const upgradeBaseFacility = useGameStore((s) => s.upgradeBaseFacility);
-  const recruitBaseAircraft = useGameStore((s) => s.recruitBaseAircraft);
   const createFleet = useGameStore((s) => s.createFleet);
 
   const base = selectedBaseId ? bases[selectedBaseId] : null;
-  if (!base) return <div className="text-[#5e4d36]">{t('panels.base.selectPrompt')}</div>;
+  if (!base) return <BaseListView />;
 
   const isFriendly = base.faction === playerFaction;
   const factions = useGameStore((s) => s.factions);
@@ -120,6 +288,14 @@ const BasePanel: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      <button
+        onClick={() => setActivePanel('BASE')}
+        className="flex items-center gap-1 rounded border border-[#8c6d3f]/50 bg-[#faf3e3] px-2.5 py-1 text-[11px] font-bold text-[#102136] transition-colors hover:bg-[#efe4cc]"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" />
+        {t('panels.base.backToList')}
+      </button>
+
       <div className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3">
         <div className="flex items-start justify-between">
           <div>
@@ -289,24 +465,11 @@ const BasePanel: React.FC = () => {
               {t('panels.base.bombers')} <strong>{base.landBombers}</strong>
             </span>
           </div>
-          {isFriendly && (
-            <div className="flex gap-1">
-              <button
-                onClick={() => recruitBaseAircraft(base.id, 'fighters', 10)}
-                className="brass-btn rounded px-2 py-0.5 text-[10px]"
-              >
-                {t('panels.base.addFighters')}
-              </button>
-              <button
-                onClick={() => recruitBaseAircraft(base.id, 'bombers', 10)}
-                className="brass-btn rounded px-2 py-0.5 text-[10px]"
-              >
-                {t('panels.base.addBombers')}
-              </button>
-            </div>
-          )}
         </div>
       </div>
+
+      {/* Base Production & Shipyard (Ships, Aircraft, Ammo/Fuel, Army Regiments) */}
+      {isFriendly && <BaseProductionPanel key={base.id} base={base} />}
 
       {/* Stationed Army Divisions */}
       <div className="rounded border border-[#3a6b4c]/40 bg-[#f4f8f3] p-3">
@@ -330,7 +493,7 @@ const BasePanel: React.FC = () => {
             {stationedDivisions.map((div) => (
               <button
                 key={div.id}
-                onClick={() => setActivePanel('ARMY')}
+                onClick={() => selectDivision(div.id)}
                 className="flex w-full items-center justify-between rounded border border-[#3a6b4c]/30 bg-white px-2.5 py-1.5 hover:border-[#102136]"
               >
                 <span className="font-bold text-[#102136]">{div.name}</span>
@@ -651,6 +814,10 @@ const FleetPanel: React.FC = () => {
           i18n.language === 'en'
             ? airInfo.torpedoBomberModel.englishName
             : airInfo.torpedoBomberModel.name;
+        const seaplaneModelName =
+          i18n.language === 'en'
+            ? airInfo.seaplaneModel.englishName
+            : airInfo.seaplaneModel.name;
 
         return (
           <div className="rounded border border-[#8c6d3f]/65 bg-[#fff8e8] p-3 shadow-sm">
@@ -797,6 +964,18 @@ const FleetPanel: React.FC = () => {
                       {opt.label}
                     </button>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {airInfo.seaplanes > 0 && (
+              <div className="mt-2 rounded border border-[#3a6b4c]/30 bg-[#eef7f1] p-2 text-[10px] text-[#1a3d28]">
+                <div className="font-bold">{t('tactical.seaplaneInfoTitle')}</div>
+                <div className="mt-0.5 font-mono text-[10px] text-[#2c5e3f]">
+                  {t('tactical.seaplaneLine', {
+                    model: seaplaneModelName,
+                    count: airInfo.seaplanes,
+                  })}
                 </div>
               </div>
             )}
@@ -1053,6 +1232,14 @@ const FleetPanel: React.FC = () => {
                   })}
                 </div>
               )}
+              {(sh.airWing.maxSeaplanes ?? 0) > 0 && (
+                <div className="mt-1 font-mono text-[10px] text-[#2c5e3f]">
+                  {t('panels.fleet.seaplaneStat', {
+                    total: sh.airWing.seaplanes ?? 0,
+                    max: sh.airWing.maxSeaplanes ?? 0,
+                  })}
+                </div>
+              )}
               {sh.status === 'REPAIRING' && (
                 <div className="mt-1 text-[10px] font-bold text-[#b82936]">
                   {t('panels.fleet.repairingStatus', { days: sh.daysRemaining })}
@@ -1091,201 +1278,6 @@ const FleetPanel: React.FC = () => {
   );
 };
 
-/* ==================== SHIPYARD PANEL ==================== */
-const ShipyardPanel: React.FC = () => {
-  const { t } = useTranslation();
-  const playerFaction = useGameStore((s) => s.playerFaction);
-  const factions = useGameStore((s) => s.factions);
-  const ships = useGameStore((s) => s.ships);
-  const bases = useGameStore((s) => s.bases);
-  const buildShip = useGameStore((s) => s.buildShip);
-
-  const fState = factions[playerFaction];
-  const hqId = FACTION_META[playerFaction].hqBaseId;
-  const [customName, setCustomName] = useState('');
-
-  const eligiblePorts = Object.values(bases)
-    .filter((b) => b.faction === playerFaction && b.portLevel >= 2)
-    .sort((a, b) => (b.isHQ ? 1 : 0) - (a.isHQ ? 1 : 0) || b.portLevel - a.portLevel);
-
-  const defaultPortId =
-    eligiblePorts.find((b) => b.id === hqId)?.id ?? eligiblePorts[0]?.id ?? '';
-  const [buildBaseId, setBuildBaseId] = useState<string>(defaultPortId);
-  const activeBuildBase =
-    eligiblePorts.find((b) => b.id === buildBaseId) ?? eligiblePorts[0] ?? null;
-
-  const blueprints = SHIP_BLUEPRINTS.filter(
-    (bp) =>
-      bp.faction === playerFaction &&
-      (!bp.requiredTechId || fState.completedTechIds.includes(bp.requiredTechId))
-  );
-
-  const buildingShips = Object.values(ships).filter(
-    (s) => s.faction === playerFaction && (s.status === 'BUILDING' || s.status === 'REPAIRING')
-  );
-
-  return (
-    <div className="space-y-4">
-      {buildingShips.length > 0 && (
-        <div className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3">
-          <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
-            <Wrench className="h-4 w-4 text-[#8c6d3f]" />
-            {t('panels.shipyard.dockTitle', { count: buildingShips.length })}
-          </div>
-          <div className="space-y-1.5">
-            {buildingShips.map((sh) => (
-              <div
-                key={sh.id}
-                className="flex items-center justify-between rounded bg-[#efe4cc] px-2.5 py-1.5 font-mono text-[11px]"
-              >
-                <span className="font-bold">
-                  [{sh.shipClass}] {getShipName(sh)}
-                </span>
-                <span className="text-[#8c1925]">
-                  {sh.status === 'BUILDING'
-                    ? t('panels.shipyard.building')
-                    : t('panels.shipyard.repairing')}
-                  ・{t('panels.shipyard.daysLeft', { days: sh.daysRemaining })}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div>
-        <label className="block text-[11px] font-bold text-[#102136]">
-          {t('panels.shipyard.buildBaseLabel')}
-        </label>
-        {eligiblePorts.length === 0 ? (
-          <div className="mt-1 rounded border border-[#8c1925]/40 bg-[#fff5f2] px-2.5 py-1.5 text-[11px] text-[#8c1925]">
-            {t('panels.shipyard.noEligiblePort')}
-          </div>
-        ) : (
-          <select
-            value={activeBuildBase?.id ?? ''}
-            onChange={(e) => setBuildBaseId(e.target.value)}
-            className="mt-1 w-full rounded border border-[#8c6d3f] bg-white px-2.5 py-1.5 text-xs"
-          >
-            {eligiblePorts.map((port) => {
-              const s = port.stockpile ?? { steel: 0, oil: 0, aluminum: 0 };
-              return (
-                <option key={port.id} value={port.id}>
-                  {t('panels.shipyard.buildBaseOption', {
-                    name: getBaseName(port),
-                    port: port.portLevel,
-                    steel: s.steel,
-                    oil: s.oil,
-                    aluminum: s.aluminum,
-                  })}
-                </option>
-              );
-            })}
-          </select>
-        )}
-      </div>
-
-      <div>
-        <label className="block text-[11px] font-bold text-[#102136]">
-          {t('panels.shipyard.customNameLabel')}
-        </label>
-        <input
-          type="text"
-          value={customName}
-          onChange={(e) => setCustomName(e.target.value)}
-          placeholder={
-            playerFaction === 'IJN'
-              ? t('panels.shipyard.placeholderIJN')
-              : t('panels.shipyard.placeholderOther')
-          }
-          className="mt-1 w-full rounded border border-[#8c6d3f] bg-white px-2.5 py-1.5 text-xs"
-        />
-      </div>
-
-      <div className="space-y-2.5">
-        {blueprints.map((bp) => {
-          const reqPort = getRequiredPortLevel(bp.shipClass);
-          const localStock = activeBuildBase?.stockpile ?? { steel: 0, oil: 0, aluminum: 0 };
-          const hasPortLevel = (activeBuildBase?.portLevel ?? 0) >= reqPort;
-          const canAfford =
-            activeBuildBase !== null &&
-            hasPortLevel &&
-            fState.resources.funds >= bp.buildCost.funds &&
-            localStock.steel >= bp.buildCost.steel &&
-            localStock.oil >= bp.buildCost.oil &&
-            localStock.aluminum >= bp.buildCost.aluminum;
-
-          return (
-            <div
-              key={bp.id}
-              className={`rounded border p-3 ${
-                bp.isAltHistory
-                  ? 'border-[#8c1925] bg-[#fff5f2]'
-                  : 'border-[#8c6d3f]/40 bg-[#fffaf0]'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-[#102136] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#f3d286]">
-                    {getShipClassLabel(bp.shipClass)}
-                  </span>
-                  <span className="font-bold text-[#102136]">{getBlueprintName(bp)}</span>
-                </div>
-                <div className="flex items-center gap-1">
-                  <span
-                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                      hasPortLevel
-                        ? 'bg-[#e6dec8] text-[#102136]'
-                        : 'bg-[#8c1925]/15 text-[#8c1925]'
-                    }`}
-                  >
-                    {t('panels.shipyard.reqPortLevel', { level: reqPort })}
-                  </span>
-                  {bp.isAltHistory && (
-                    <span className="flex items-center gap-0.5 rounded bg-[#8c1925] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      <Sparkles className="h-3 w-3" /> {t('panels.shipyard.altHistoryBadge')}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <div className="mt-1.5 grid grid-cols-4 gap-1 font-mono text-[10px] text-[#453a2c]">
-                <div>{t('panels.shipyard.statHp', { val: bp.maxHp })}</div>
-                <div>{t('panels.shipyard.statFirepower', { val: bp.firepower })}</div>
-                <div>{t('panels.shipyard.statTorpedo', { val: bp.torpedo })}</div>
-                <div>{t('panels.shipyard.statAir', { val: bp.airCapacity })}</div>
-              </div>
-
-              <div className="mt-2 flex items-center justify-between border-t border-[#8c6d3f]/25 pt-2">
-                <span className="font-mono text-[10px] text-[#5e4d36]">
-                  {t('panels.shipyard.buildCostLine', {
-                    funds: bp.buildCost.funds,
-                    steel: bp.buildCost.steel,
-                    oil: bp.buildCost.oil,
-                    aluminum: bp.buildCost.aluminum,
-                    days: bp.buildDays,
-                  })}
-                </span>
-                <button
-                  disabled={!canAfford}
-                  onClick={() => {
-                    if (!activeBuildBase) return;
-                    buildShip(bp.id, customName, activeBuildBase.id);
-                    setCustomName('');
-                  }}
-                  className="brass-btn rounded px-2.5 py-1 text-[11px] disabled:opacity-45"
-                >
-                  {t('panels.shipyard.buildBtn')}
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-};
-
 /* ==================== LOGISTICS PANEL ==================== */
 const LogisticsPanel: React.FC = () => {
   const { t } = useTranslation();
@@ -1295,7 +1287,7 @@ const LogisticsPanel: React.FC = () => {
   const playerFaction = useGameStore((s) => s.playerFaction);
   const selectBase = useGameStore((s) => s.selectBase);
   const selectFleet = useGameStore((s) => s.selectFleet);
-  const setActivePanel = useGameStore((s) => s.setActivePanel);
+  const selectDivision = useGameStore((s) => s.selectDivision);
 
   const friendlyBases = Object.values(bases)
     .filter((b) => b.faction === playerFaction)
@@ -1384,7 +1376,7 @@ const LogisticsPanel: React.FC = () => {
               return (
                 <button
                   key={div.id}
-                  onClick={() => setActivePanel('ARMY')}
+                  onClick={() => selectDivision(div.id)}
                   className="flex w-full items-center justify-between rounded border border-[#3a6b4c]/30 bg-white px-2 py-1 text-left hover:border-[#102136]"
                 >
                   <span className="font-bold text-[#102136]">🚛 {div.name}</span>
@@ -1641,41 +1633,5 @@ const IntelPanel: React.FC = () => {
 
 /* ==================== ARMY COMMAND PANEL ==================== */
 const ArmyCommandPanel: React.FC = () => {
-  const { t } = useTranslation();
-  const factions = useGameStore((s) => s.factions);
-  const playerFaction = useGameStore((s) => s.playerFaction);
-  const divisions = useGameStore((s) => s.divisions);
-  const regiments = useGameStore((s) => s.regiments);
-
-  const myDivs = Object.values(divisions ?? {}).filter((d) => d.faction === playerFaction);
-  const activeRegCount = Object.values(regiments ?? {}).filter(
-    (r) => r.faction === playerFaction && r.status === 'ACTIVE'
-  ).length;
-  const armyShare = 100 - (factions[playerFaction]?.navyBudgetShare ?? 50);
-
-  return (
-    <div className="space-y-4">
-      {/* High Command Ground Forces Overview */}
-      <div className="rounded border border-[#8c2d38]/50 bg-[#fdf3f2] p-3">
-        <div className="flex items-center justify-between font-bold text-[#7f1c29]">
-          <span className="flex items-center gap-1.5 text-sm">
-            <Users className="h-4 w-4" />
-            {t('panels.army.overviewTitle')}
-          </span>
-          <span className="font-mono text-xs">
-            {myDivs.length} 師 / {activeRegCount} 團
-          </span>
-        </div>
-        <div className="mt-2 rounded bg-white/80 p-2 font-mono text-[11px] text-[#3a2220]">
-          {t('panels.army.budgetShare', { share: armyShare })}
-        </div>
-        <p className="mt-2 text-[11px] leading-relaxed text-[#5c3633]">
-          {t('panels.army.guideBody')}
-        </p>
-      </div>
-
-      {/* Army Divisions, Regiments & Truck Standing Orders */}
-      <ArmyDivisionsPanel />
-    </div>
-  );
+  return <ArmyDivisionsPanel />;
 };

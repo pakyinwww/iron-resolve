@@ -1,5 +1,14 @@
 import React, { useState } from 'react';
-import { Navigation, Plus, Shield, Truck, Wrench } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronRight,
+  Navigation,
+  Plus,
+  Shield,
+  Truck,
+  Users,
+  Wrench,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { ALL_REGIMENT_TYPES, REGIMENT_SPECS } from '../../data/regiments';
 import { getDivisionStats, MAX_REGIMENTS_PER_DIVISION } from '../../engine/army';
@@ -20,6 +29,9 @@ export const ArmyDivisionsPanel: React.FC = () => {
     regiments,
     divisions,
     landLineStates,
+    selectedDivisionId,
+    selectDivision,
+    setActivePanel,
     buildRegiment,
     createDivision,
     assignRegimentToDivision,
@@ -41,6 +53,203 @@ export const ArmyDivisionsPanel: React.FC = () => {
     friendlyBases.find((b) => b.id === buildBaseId) ?? friendlyBases[0] ?? null;
 
   const myDivisions = Object.values(divisions ?? {}).filter((d) => d.faction === playerFaction);
+  const activeRegCount = Object.values(regiments ?? {}).filter(
+    (r) => r.faction === playerFaction && r.status === 'ACTIVE'
+  ).length;
+  const armyShare = 100 - (pf?.navyBudgetShare ?? 50);
+
+  const selectedDiv = selectedDivisionId ? divisions?.[selectedDivisionId] ?? null : null;
+
+  /* ==================== DIVISION DETAIL VIEW ==================== */
+  if (selectedDiv) {
+    const div = selectedDiv;
+    const isFriendly = div.faction === playerFaction;
+    const stats = getDivisionStats(div, regiments ?? {});
+    const divRegs = div.regimentIds.map((id) => regiments?.[id]).filter(Boolean);
+    const reserveHere =
+      isFriendly && div.baseId
+        ? Object.values(regiments ?? {}).filter(
+            (r) =>
+              r.faction === playerFaction &&
+              r.status === 'ACTIVE' &&
+              !r.divisionId &&
+              r.baseId === div.baseId
+          )
+        : [];
+
+    const reachableTargets =
+      isFriendly && div.baseId
+        ? Object.values(bases).filter((b) => {
+            if (b.id === div.baseId) return false;
+            if (isHostile(b.faction, playerFaction, scenarioId)) {
+              return LAND_LINES.some(
+                (l) =>
+                  !l.depot &&
+                  ((l.from === div.baseId && l.to === b.id) || (l.to === div.baseId && l.from === b.id))
+              );
+            }
+            if (b.faction === playerFaction) {
+              return findLandRoute(bases, div.baseId!, b.id, playerFaction, landLineStates).length >= 2;
+            }
+            return false;
+          })
+        : [];
+
+    const selectedTarget =
+      dispatchTargets[div.id] && reachableTargets.some((b) => b.id === dispatchTargets[div.id])
+        ? dispatchTargets[div.id]
+        : reachableTargets[0]?.id ?? '';
+
+    const isOrderExpanded = expandedOrderDivId === div.id || Boolean(div.standingOrder?.enabled);
+
+    return (
+      <div className="space-y-4">
+        <button
+          onClick={() => setActivePanel('ARMY')}
+          className="flex items-center gap-1 rounded border border-[#8c6d3f]/50 bg-[#faf3e3] px-2.5 py-1 text-[11px] font-bold text-[#102136] transition-colors hover:bg-[#efe4cc]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t('army.backToList')}
+        </button>
+
+        <div className="rounded border border-[#3a6b4c]/50 bg-[#fffaf0] p-3 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <h3
+              className="flex items-center gap-1.5 text-base font-bold text-[#102136]"
+              style={{ fontFamily: 'var(--font-serif)' }}
+            >
+              <Shield className="h-4 w-4 text-[#3a6b4c]" />
+              {div.name}
+            </h3>
+            <span className="rounded bg-[#3a6b4c]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[#2b5239]">
+              {div.baseId && bases[div.baseId]
+                ? getBaseName(bases[div.baseId])
+                : div.targetBaseId && bases[div.targetBaseId]
+                ? t('army.marchingTo', {
+                    base: getBaseName(bases[div.targetBaseId]),
+                    days: Math.max(1, div.legDaysRemaining),
+                  })
+                : div.mission}
+            </span>
+          </div>
+
+          <div className="mt-2.5 grid grid-cols-4 gap-1 rounded bg-[#f4f8f3] p-2 font-mono text-[10px] text-[#453a2c]">
+            <div>
+              HP {stats.hp}/{stats.maxHp}
+            </div>
+            <div>
+              ORG {stats.org}/{stats.maxOrg}
+            </div>
+            <div className={(div.food ?? stats.maxFood) <= 0 ? 'font-bold text-[#b82936]' : ''}>
+              {t('army.foodStat', {
+                val: div.food ?? stats.maxFood,
+                max: div.maxFood ?? stats.maxFood,
+              })}
+              {(div.food ?? stats.maxFood) <= 0 ? ` ${t('army.starvingBadge')}` : ''}
+            </div>
+            <div>{t('army.cargoCap', { cap: stats.cargoCapacity })}</div>
+          </div>
+
+          {/* Regiment badges */}
+          <div className="mt-2.5 flex flex-wrap gap-1">
+            {divRegs.map((r) => (
+              <span
+                key={r.id}
+                className="rounded bg-[#efe4cc] px-1.5 py-0.5 font-mono text-[10px] text-[#3a2d1c]"
+              >
+                {t(`army.regTypes.${r.type}`)} ({r.hp}/{r.maxHp})
+              </span>
+            ))}
+            <span className="font-mono text-[10px] text-[#7a6850]">
+              [{div.regimentIds.length}/{MAX_REGIMENTS_PER_DIVISION}]
+            </span>
+          </div>
+
+          {/* Assign reserve regiments */}
+          {isFriendly &&
+            div.baseId &&
+            div.regimentIds.length < MAX_REGIMENTS_PER_DIVISION &&
+            reserveHere.length > 0 && (
+              <div className="mt-2.5 flex flex-wrap gap-1 border-t border-[#8c6d3f]/20 pt-2">
+                {reserveHere.map((r) => (
+                  <button
+                    key={r.id}
+                    onClick={() => assignRegimentToDivision(r.id, div.id)}
+                    className="brass-btn rounded px-1.5 py-0.5 text-[10px]"
+                  >
+                    + {t(`army.regTypes.${r.type}`)}
+                  </button>
+                ))}
+              </div>
+            )}
+
+          {/* March / Attack dispatch */}
+          {isFriendly && div.baseId && reachableTargets.length > 0 && (
+            <div className="mt-2.5 flex items-center gap-1.5 border-t border-[#8c6d3f]/20 pt-2.5">
+              <select
+                value={selectedTarget}
+                onChange={(e) =>
+                  setDispatchTargets((prev) => ({ ...prev, [div.id]: e.target.value }))
+                }
+                className="flex-1 rounded border border-[#8c6d3f]/60 bg-white px-1.5 py-1 text-[11px]"
+              >
+                {reachableTargets.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {isHostile(b.faction, playerFaction, scenarioId) ? '[⚔] ' : '[→] '}
+                    {getBaseName(b)}
+                  </option>
+                ))}
+              </select>
+              <button
+                disabled={!selectedTarget}
+                onClick={() => dispatchDivision(div.id, selectedTarget)}
+                className="navy-btn flex items-center gap-1 rounded px-2 py-1 text-[10px] font-bold"
+              >
+                <Navigation className="h-3 w-3" />
+                {t('army.dispatchBtn')}
+              </button>
+            </div>
+          )}
+
+          {/* Standing Order toggle for Truck-equipped divisions */}
+          {isFriendly && stats.cargoCapacity >= 500 && (
+            <div className="mt-2.5 border-t border-[#8c6d3f]/20 pt-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setExpandedOrderDivId((prev) => (prev === div.id ? null : div.id))
+                }
+                className="flex w-full items-center justify-between rounded bg-[#e8f2fa] px-2 py-1 text-[10px] font-bold text-[#1f6aa5]"
+              >
+                <span className="flex items-center gap-1">
+                  <Truck className="h-3 w-3" />
+                  {t('standingOrder.title')}
+                </span>
+                <span>
+                  {div.standingOrder?.enabled
+                    ? t('standingOrder.enabled')
+                    : t('standingOrder.disabled')}
+                </span>
+              </button>
+              {isOrderExpanded && (
+                <div className="mt-1.5">
+                  <StandingOrderEditor
+                    faction={playerFaction}
+                    currentBaseId={div.baseId}
+                    eligibleBases={friendlyBases}
+                    order={div.standingOrder}
+                    onSave={(order) => setDivisionStandingOrder(div.id, order)}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  /* ==================== ARMY LIST VIEW ==================== */
   const buildingRegs = Object.values(regiments ?? {}).filter(
     (r) => r.faction === playerFaction && r.status === 'BUILDING'
   );
@@ -56,7 +265,24 @@ export const ArmyDivisionsPanel: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Active Army Divisions */}
+      {/* Ground Forces Overview */}
+      <div className="rounded border border-[#8c2d38]/50 bg-[#fdf3f2] p-3">
+        <div className="flex items-center justify-between font-bold text-[#7f1c29]">
+          <span className="flex items-center gap-1.5 text-sm">
+            <Users className="h-4 w-4" />
+            {t('panels.army.overviewTitle')}
+          </span>
+          <span className="font-mono text-xs">
+            {t('army.listSummary', { divs: myDivisions.length, regs: activeRegCount })}
+          </span>
+        </div>
+        <div className="mt-2 rounded bg-white/80 p-2 font-mono text-[11px] text-[#3a2220]">
+          {t('panels.army.budgetShare', { share: armyShare })}
+        </div>
+        <p className="mt-1.5 text-[11px] text-[#5c3633]">{t('army.listHint')}</p>
+      </div>
+
+      {/* Active Army Divisions List */}
       <div className="space-y-2">
         <div className="flex items-center gap-1.5 font-bold text-[#102136]">
           <Shield className="h-4 w-4 text-[#3a6b4c]" />
@@ -68,176 +294,73 @@ export const ArmyDivisionsPanel: React.FC = () => {
             {t('army.noDivisions')}
           </div>
         ) : (
-          myDivisions.map((div) => {
-            const stats = getDivisionStats(div, regiments ?? {});
-            const divRegs = div.regimentIds.map((id) => regiments?.[id]).filter(Boolean);
-            const reserveHere = div.baseId
-              ? Object.values(regiments ?? {}).filter(
-                  (r) =>
-                    r.faction === playerFaction &&
-                    r.status === 'ACTIVE' &&
-                    !r.divisionId &&
-                    r.baseId === div.baseId
-                )
-              : [];
+          <div className="space-y-2">
+            {myDivisions.map((div) => {
+              const stats = getDivisionStats(div, regiments ?? {});
+              const locLabel =
+                div.baseId && bases[div.baseId]
+                  ? getBaseName(bases[div.baseId])
+                  : div.targetBaseId && bases[div.targetBaseId]
+                  ? t('army.marchingTo', {
+                      base: getBaseName(bases[div.targetBaseId]),
+                      days: Math.max(1, div.legDaysRemaining),
+                    })
+                  : div.mission;
+              const isStarving = (div.food ?? stats.maxFood) <= 0;
 
-            // Reachable land targets (connected friendly bases + adjacent hostile bases)
-            const reachableTargets = div.baseId
-              ? Object.values(bases).filter((b) => {
-                  if (b.id === div.baseId) return false;
-                  if (isHostile(b.faction, playerFaction, scenarioId)) {
-                    return LAND_LINES.some(
-                      (l) =>
-                        !l.depot &&
-                        ((l.from === div.baseId && l.to === b.id) || (l.to === div.baseId && l.from === b.id))
-                    );
-                  }
-                  if (b.faction === playerFaction) {
-                    return findLandRoute(bases, div.baseId!, b.id, playerFaction, landLineStates).length >= 2;
-                  }
-                  return false;
-                })
-              : [];
-
-            const selectedTarget =
-              dispatchTargets[div.id] && reachableTargets.some((b) => b.id === dispatchTargets[div.id])
-                ? dispatchTargets[div.id]
-                : reachableTargets[0]?.id ?? '';
-
-            return (
-              <div
-                key={div.id}
-                className="rounded border border-[#3a6b4c]/50 bg-[#fffaf0] p-2.5 text-[11px]"
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-bold text-[#102136]">{div.name}</span>
-                  <span className="rounded bg-[#3a6b4c]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#2b5239]">
-                    {div.baseId && bases[div.baseId]
-                      ? getBaseName(bases[div.baseId])
-                      : div.targetBaseId && bases[div.targetBaseId]
-                      ? t('army.marchingTo', {
-                          base: getBaseName(bases[div.targetBaseId]),
-                          days: Math.max(1, div.legDaysRemaining),
-                        })
-                      : div.mission}
-                  </span>
-                </div>
-
-                <div className="mt-1 grid grid-cols-4 gap-1 font-mono text-[10px] text-[#453a2c]">
-                  <div>
-                    HP {stats.hp}/{stats.maxHp}
-                  </div>
-                  <div>
-                    ORG {stats.org}/{stats.maxOrg}
-                  </div>
-                  <div className={(div.food ?? stats.maxFood) <= 0 ? 'font-bold text-[#b82936]' : ''}>
-                    {t('army.foodStat', {
-                      val: div.food ?? stats.maxFood,
-                      max: div.maxFood ?? stats.maxFood,
-                    })}
-                    {(div.food ?? stats.maxFood) <= 0 ? ` ${t('army.starvingBadge')}` : ''}
-                  </div>
-                  <div>
-                    {t('army.cargoCap', { cap: stats.cargoCapacity })}
-                  </div>
-                </div>
-
-                {/* Regiment badges */}
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {divRegs.map((r) => (
-                    <span
-                      key={r.id}
-                      className="rounded bg-[#efe4cc] px-1.5 py-0.5 font-mono text-[10px] text-[#3a2d1c]"
-                    >
-                      {t(`army.regTypes.${r.type}`)} ({r.hp}/{r.maxHp})
+              return (
+                <button
+                  key={div.id}
+                  onClick={() => selectDivision(div.id)}
+                  className="group w-full rounded border border-[#3a6b4c]/45 bg-[#fffaf0] p-3 text-left transition-all hover:border-[#102136] hover:bg-[#faf3e3] hover:shadow-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 truncate text-sm font-bold text-[#102136]">
+                      <Shield className="h-4 w-4 shrink-0 text-[#3a6b4c]" />
+                      <span className="truncate" style={{ fontFamily: 'var(--font-serif)' }}>
+                        {div.name}
+                      </span>
                     </span>
-                  ))}
-                  <span className="font-mono text-[10px] text-[#7a6850]">
-                    [{div.regimentIds.length}/{MAX_REGIMENTS_PER_DIVISION}]
-                  </span>
-                </div>
-
-                {/* Assign reserve regiments */}
-                {div.baseId &&
-                  div.regimentIds.length < MAX_REGIMENTS_PER_DIVISION &&
-                  reserveHere.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1 border-t border-[#8c6d3f]/20 pt-1.5">
-                      {reserveHere.map((r) => (
-                        <button
-                          key={r.id}
-                          onClick={() => assignRegimentToDivision(r.id, div.id)}
-                          className="brass-btn rounded px-1.5 py-0.5 text-[10px]"
-                        >
-                          + {t(`army.regTypes.${r.type}`)}
-                        </button>
-                      ))}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="rounded bg-[#3a6b4c]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#2b5239]">
+                        {locLabel}
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-[#8c6d3f] transition-transform group-hover:translate-x-0.5 group-hover:text-[#102136]" />
                     </div>
-                  )}
-
-                {/* March / Attack dispatch */}
-                {div.baseId && reachableTargets.length > 0 && (
-                  <div className="mt-2 flex items-center gap-1.5 border-t border-[#8c6d3f]/20 pt-2">
-                    <select
-                      value={selectedTarget}
-                      onChange={(e) =>
-                        setDispatchTargets((prev) => ({ ...prev, [div.id]: e.target.value }))
-                      }
-                      className="flex-1 rounded border border-[#8c6d3f]/60 bg-white px-1.5 py-1 text-[11px]"
-                    >
-                      {reachableTargets.map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {isHostile(b.faction, playerFaction, scenarioId) ? '[⚔] ' : '[→] '}
-                          {getBaseName(b)}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      disabled={!selectedTarget}
-                      onClick={() => dispatchDivision(div.id, selectedTarget)}
-                      className="navy-btn flex items-center gap-1 rounded px-2 py-1 text-[10px] font-bold"
-                    >
-                      <Navigation className="h-3 w-3" />
-                      {t('army.dispatchBtn')}
-                    </button>
                   </div>
-                )}
 
-                {/* Standing Order toggle for Truck-equipped divisions */}
-                {stats.cargoCapacity >= 500 && (
-                  <div className="mt-2 border-t border-[#8c6d3f]/20 pt-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedOrderDivId((prev) => (prev === div.id ? null : div.id))
-                      }
-                      className="flex w-full items-center justify-between rounded bg-[#e8f2fa] px-2 py-1 text-[10px] font-bold text-[#1f6aa5]"
-                    >
-                      <span className="flex items-center gap-1">
+                  <div className="mt-1.5 grid grid-cols-4 gap-1 font-mono text-[10px] text-[#453a2c]">
+                    <div>
+                      HP {stats.hp}/{stats.maxHp}
+                    </div>
+                    <div>
+                      ORG {stats.org}/{stats.maxOrg}
+                    </div>
+                    <div className={isStarving ? 'font-bold text-[#b82936]' : ''}>
+                      {t('army.foodStat', {
+                        val: div.food ?? stats.maxFood,
+                        max: div.maxFood ?? stats.maxFood,
+                      })}
+                      {isStarving ? ` ${t('army.starvingBadge')}` : ''}
+                    </div>
+                    <div>{t('army.cargoCap', { cap: stats.cargoCapacity })}</div>
+                  </div>
+
+                  <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-[#6b5a42]">
+                    <span>
+                      [{div.regimentIds.length}/{MAX_REGIMENTS_PER_DIVISION}]
+                    </span>
+                    {div.standingOrder?.enabled && (
+                      <span className="flex items-center gap-1 rounded bg-[#e8f2fa] px-1.5 py-0.5 font-sans text-[10px] font-bold text-[#1f6aa5]">
                         <Truck className="h-3 w-3" />
-                        {t('standingOrder.title')}
+                        {t('standingOrder.enabled')}
                       </span>
-                      <span>
-                        {div.standingOrder?.enabled
-                          ? t('standingOrder.enabled')
-                          : t('standingOrder.disabled')}
-                      </span>
-                    </button>
-                    {expandedOrderDivId === div.id && (
-                      <div className="mt-1.5">
-                        <StandingOrderEditor
-                          faction={playerFaction}
-                          currentBaseId={div.baseId}
-                          eligibleBases={friendlyBases}
-                          order={div.standingOrder}
-                          onSave={(order) => setDivisionStandingOrder(div.id, order)}
-                        />
-                      </div>
                     )}
                   </div>
-                )}
-              </div>
-            );
-          })
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
 
@@ -252,9 +375,12 @@ export const ArmyDivisionsPanel: React.FC = () => {
             {buildingRegs.map((r) => (
               <div key={r.id} className="flex justify-between rounded bg-[#efe4cc] px-2 py-1">
                 <span>
-                  {t(`army.regTypes.${r.type}`)} ({r.baseId && bases[r.baseId] ? getBaseName(bases[r.baseId]) : ''})
+                  {t(`army.regTypes.${r.type}`)} (
+                  {r.baseId && bases[r.baseId] ? getBaseName(bases[r.baseId]) : ''})
                 </span>
-                <span className="text-[#8c1925]">{t('panels.shipyard.daysLeft', { days: r.daysRemaining })}</span>
+                <span className="text-[#8c1925]">
+                  {t('panels.shipyard.daysLeft', { days: r.daysRemaining })}
+                </span>
               </div>
             ))}
           </div>

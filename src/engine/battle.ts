@@ -1,3 +1,4 @@
+import { getActiveAircraftModel } from '../data/aircraft';
 import { TECH_TREE } from '../data/tech';
 import i18n from '../i18n';
 import {
@@ -78,15 +79,25 @@ function calcFleetRecon(
   ships: Ship[],
   admiral: Admiral | null,
   tech: TechBonusSummary,
-  base: Base | null
+  base: Base | null,
+  faction?: Faction,
+  completedTechIds: string[] = []
 ): number {
+  const seaplaneMult = faction
+    ? getActiveAircraftModel(faction, 'SEAPLANE', completedTechIds).attackPower
+    : 1.0;
   let score = 15;
   for (const s of ships) {
     if (s.status !== 'ACTIVE' || s.hp <= 0) continue;
     if (s.shipClass === 'CV' || s.shipClass === 'CVL') score += 18;
-    else if (s.shipClass === 'CA' || s.shipClass === 'CL') score += 8;
+    else if (s.shipClass === 'CA' || s.shipClass === 'CL') score += 5;
     else if (s.shipClass === 'SS') score += 10;
-    else score += 4;
+    else score += 3;
+
+    const seaplanes = s.airWing.seaplanes ?? 0;
+    if (seaplanes > 0) {
+      score += Math.round(seaplanes * 4 * seaplaneMult);
+    }
   }
   if (admiral) {
     score += Math.round(admiral.command * 0.25 + admiral.air * 0.15);
@@ -96,6 +107,33 @@ function calcFleetRecon(
   }
   score = Math.round(score * (1 + tech.recon / 100));
   return score;
+}
+
+function calcFleetAsw(
+  snaps: BattleShipSnapshot[],
+  ships: Record<string, Ship>,
+  faction: Faction,
+  completedTechIds: string[]
+): { aswPower: number; seaplaneCount: number; ddCount: number } {
+  const seaplaneMult = getActiveAircraftModel(faction, 'SEAPLANE', completedTechIds).attackPower;
+  let aswPower = 0;
+  let seaplaneCount = 0;
+  let ddCount = 0;
+  for (const sn of snaps) {
+    if (sn.sunk) continue;
+    const sh = ships[sn.shipId];
+    if (!sh || sh.status !== 'ACTIVE' || sh.hp <= 0) continue;
+    if (sh.shipClass === 'DD') {
+      ddCount += 1;
+      aswPower += 18;
+    }
+    const sp = sh.airWing.seaplanes ?? 0;
+    if (sp > 0) {
+      seaplaneCount += sp;
+      aswPower += Math.round(sp * 14 * seaplaneMult);
+    }
+  }
+  return { aswPower, seaplaneCount, ddCount };
 }
 
 export function initiateBattle(
@@ -123,12 +161,21 @@ export function initiateBattle(
   const atkTech = getFactionTechBonuses(state.factions[attackerFaction].completedTechIds);
   const defTech = getFactionTechBonuses(state.factions[defenderFaction].completedTechIds);
 
-  const atkRecon = calcFleetRecon(atkShips, atkAdmiral, atkTech, null);
+  const atkRecon = calcFleetRecon(
+    atkShips,
+    atkAdmiral,
+    atkTech,
+    null,
+    attackerFaction,
+    state.factions[attackerFaction].completedTechIds
+  );
   const defRecon = calcFleetRecon(
     defShips,
     defAdmiral,
     defTech,
-    base && base.faction === defenderFaction ? base : null
+    base && base.faction === defenderFaction ? base : null,
+    defenderFaction,
+    state.factions[defenderFaction].completedTechIds
   );
 
   const reconWinner: Faction | 'TIE' =
@@ -584,21 +631,37 @@ export function advanceBattlePhase(
 
     next.isNight = stance === 'NIGHT_TORPEDO';
 
+    const atkAsw = calcFleetAsw(
+      next.attackerShips,
+      state.ships,
+      next.attackerFaction,
+      state.factions[next.attackerFaction].completedTechIds
+    );
+    const defAsw = calcFleetAsw(
+      next.defenderShips,
+      state.ships,
+      next.defenderFaction,
+      state.factions[next.defenderFaction].completedTechIds
+    );
+
     const calcSurfacePower = (
       snaps: BattleShipSnapshot[],
       adm: Admiral | null,
       tech: TechBonusSummary,
-      isNight: boolean
+      isNight: boolean,
+      enemyAswPower: number
     ) => {
       let gunPower = 0;
       let torpPower = 0;
+      const subSuppression = Math.min(0.45, enemyAswPower / 180);
       for (const sn of snaps) {
         if (sn.sunk) continue;
         const sh = state.ships[sn.shipId];
         if (!sh || sh.ammo <= 5) continue;
         const hpFactor = 0.45 + 0.55 * (sn.hp / sn.maxHp);
         gunPower += sh.firepower * hpFactor;
-        torpPower += sh.torpedo * hpFactor;
+        const torpMult = sh.shipClass === 'SS' ? 1 - subSuppression : 1;
+        torpPower += sh.torpedo * hpFactor * torpMult;
       }
       const admMult = adm ? 0.85 + adm.surface / 200 : 1;
       const nightGunMult = isNight ? 0.85 + tech.nightCombat / 100 : 1.0;
@@ -610,8 +673,8 @@ export function advanceBattlePhase(
       };
     };
 
-    const atkSurf = calcSurfacePower(next.attackerShips, atkAdm, atkTech, next.isNight);
-    const defSurf = calcSurfacePower(next.defenderShips, defAdm, defTech, next.isNight);
+    const atkSurf = calcSurfacePower(next.attackerShips, atkAdm, atkTech, next.isNight, defAsw.aswPower);
+    const defSurf = calcSurfacePower(next.defenderShips, defAdm, defTech, next.isNight, atkAsw.aswPower);
 
     if (next.isNight) {
       next.logs.push({
@@ -702,6 +765,42 @@ export function advanceBattlePhase(
         highlight: sunkList.length > 0 ? 'CRITICAL' : next.defenderFaction,
       });
     }
+
+    // Anti-Submarine Warfare (ASW) sweeps by seaplanes & destroyers against surviving enemy submarines
+    const runAswSweep = (
+      asw: { aswPower: number; seaplaneCount: number; ddCount: number },
+      actingFaction: Faction,
+      enemySnaps: BattleShipSnapshot[],
+      ownSnaps: BattleShipSnapshot[]
+    ) => {
+      const aliveSubs = enemySnaps.filter((s) => !s.sunk && s.shipClass === 'SS');
+      if (asw.aswPower <= 0 || aliveSubs.length === 0) return;
+      const totalAswDmg = asw.aswPower * (0.75 + rng() * 0.45);
+      const aswHits = dealDamageToTargets(totalAswDmg, aliveSubs, state.ships, ownSnaps, false, rng);
+      const dmgSum = aswHits.reduce((a, b) => a + b.dmg, 0);
+      if (dmgSum <= 0) return;
+      const sunkList = aswHits.filter((h) => h.sunk).map((h) => getShipNameByString(h.targetName));
+      const sunkPart =
+        sunkList.length > 0
+          ? i18n.t('battle.logs.sunkShortSuffix', {
+              ships: sunkList.join(i18n.t('battle.logs.listSep')),
+            })
+          : '';
+      next.logs.push({
+        phase: 'SURFACE',
+        text: i18n.t('battle.logs.aswStrike', {
+          faction: actingFaction,
+          seaplanes: asw.seaplaneCount,
+          dds: asw.ddCount,
+          dmg: dmgSum,
+          sunkPart,
+        }),
+        highlight: sunkList.length > 0 ? 'CRITICAL' : actingFaction,
+      });
+    };
+
+    runAswSweep(atkAsw, next.attackerFaction, next.defenderShips, next.attackerShips);
+    runAswSweep(defAsw, next.defenderFaction, next.attackerShips, next.defenderShips);
 
     // Shore bombardment / Pre-landing barrage if attacking an enemy base
     if (base && base.faction === next.defenderFaction && atkFleet) {
@@ -954,14 +1053,23 @@ export function applyBattleResult(state: GameState): GameState {
       updated.fuel = Math.max(0, updated.fuel - Math.round(updated.maxFuel * 0.08));
       updated.exp = Math.min(100, updated.exp + (sn.sunk ? 0 : 8));
 
-      // Scale air wing proportionally to planesAfter
+      // Scale air wing proportionally to planesAfter; seaplanes only suffer attrition on heavy hull damage
       const totalBefore = Math.max(1, sn.planesBefore);
       const ratio = sn.planesAfter / totalBefore;
+      const curSeaplanes = updated.airWing.seaplanes ?? 0;
+      const hpLostRatio = Math.max(0, (sn.hpBefore - sn.hp) / Math.max(1, sn.maxHp));
+      const seaplanesAfter =
+        sn.sunk || sn.hp <= 0
+          ? 0
+          : hpLostRatio > 0.35
+            ? Math.max(0, curSeaplanes - Math.floor(curSeaplanes * hpLostRatio * 0.5))
+            : curSeaplanes;
       updated.airWing = {
         ...updated.airWing,
         fighters: Math.round(updated.airWing.fighters * ratio),
         diveBombers: Math.round(updated.airWing.diveBombers * ratio),
         torpedoBombers: Math.round(updated.airWing.torpedoBombers * ratio),
+        seaplanes: seaplanesAfter,
       };
 
       if (sn.sunk || sn.hp <= 0) {

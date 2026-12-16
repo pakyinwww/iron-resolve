@@ -203,6 +203,8 @@ export interface AirWing {
   diveBombers: number;
   torpedoBombers: number;
   maxCapacity: number;
+  seaplanes?: number;
+  maxSeaplanes?: number;
 }
 
 export interface ShipBlueprint {
@@ -220,6 +222,7 @@ export interface ShipBlueprint {
   maxFuel: number;
   maxAmmo: number;
   airCapacity: number;
+  seaplaneCapacity?: number;
   cargoCapacity: number; // for AO / transports
   buildCost: Resources;
   buildDays: number;
@@ -332,7 +335,7 @@ export interface Fleet {
   lastAirstrikeDay?: number;
 }
 
-export type AircraftRole = 'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER';
+export type AircraftRole = 'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER' | 'SEAPLANE';
 
 export type AirstrikeMode = 'ALL' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER';
 
@@ -545,6 +548,7 @@ export interface GameState {
   activeBattle: BattleState | null;
   selectedBaseId: string | null;
   selectedFleetId: string | null;
-  activePanel: 'NONE' | 'BASE' | 'ARMY' | 'FLEET' | 'SHIPYARD' | 'LOGISTICS' | 'TECH' | 'INTEL';
+  selectedDivisionId: string | null;
+  activePanel: 'NONE' | 'BASE' | 'ARMY' | 'FLEET' | 'LOGISTICS' | 'TECH' | 'INTEL';
   winner: Alliance | null;
 }

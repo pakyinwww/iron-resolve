@@ -3,11 +3,11 @@ import {
   Anchor,
   FlaskConical,
   Landmark,
+  MapPin,
   Package,
   Radio,
   Ship,
   Swords,
-  Wrench,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
@@ -21,7 +21,9 @@ export const LeftSidebar: React.FC = () => {
   const playerFaction = useGameStore((s) => s.playerFaction);
   const fleets = useGameStore((s) => s.fleets);
   const bases = useGameStore((s) => s.bases);
+  const selectedBaseId = useGameStore((s) => s.selectedBaseId);
   const selectedFleetId = useGameStore((s) => s.selectedFleetId);
+  const selectedDivisionId = useGameStore((s) => s.selectedDivisionId);
   const selectFleet = useGameStore((s) => s.selectFleet);
   const openEmergencyCouncil = useGameStore((s) => s.openEmergencyCouncil);
   const telegrams = useGameStore((s) => s.telegrams);
@@ -36,8 +38,8 @@ export const LeftSidebar: React.FC = () => {
     badge?: number;
   }> = [
     { id: 'ARMY', label: t('hud.nav.ARMY'), icon: Swords },
+    { id: 'BASE', label: t('hud.nav.BASE'), icon: MapPin },
     { id: 'FLEET', label: t('hud.nav.FLEET'), icon: Anchor },
-    { id: 'SHIPYARD', label: t('hud.nav.SHIPYARD'), icon: Wrench },
     { id: 'LOGISTICS', label: t('hud.nav.LOGISTICS'), icon: Package },
     { id: 'TECH', label: t('hud.nav.TECH'), icon: FlaskConical },
     { id: 'INTEL', label: t('hud.nav.INTEL'), icon: Radio, badge: unreadCount },
@@ -54,13 +56,23 @@ export const LeftSidebar: React.FC = () => {
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activePanel === item.id;
-            const isFleetListOpen = item.id === 'FLEET' && active && !selectedFleetId;
+            const isListPanel =
+              item.id === 'FLEET' || item.id === 'ARMY' || item.id === 'BASE';
+            const hasSelectedItem =
+              item.id === 'FLEET'
+                ? Boolean(selectedFleetId)
+                : item.id === 'ARMY'
+                ? Boolean(selectedDivisionId)
+                : item.id === 'BASE'
+                ? Boolean(selectedBaseId)
+                : false;
+            const isListOpen = isListPanel && active && !hasSelectedItem;
             return (
               <button
                 key={item.id}
                 onClick={() => {
-                  if (item.id === 'FLEET') {
-                    setActivePanel(isFleetListOpen ? 'NONE' : 'FLEET');
+                  if (isListPanel) {
+                    setActivePanel(isListOpen ? 'NONE' : item.id);
                   } else {
                     setActivePanel(active ? 'NONE' : item.id);
                   }

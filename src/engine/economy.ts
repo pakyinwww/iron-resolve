@@ -29,6 +29,59 @@ export function getRequiredPortLevel(shipClass: ShipClass): number {
 }
 
 /**
+ * Minimum industryLevel required to construct each ship class at a base.
+ */
+export function getRequiredIndustryLevelForShip(shipClass: ShipClass): number {
+  switch (shipClass) {
+    case 'AO':
+    case 'DD':
+    case 'SS':
+      return 1;
+    case 'CL':
+    case 'CA':
+    case 'CVL':
+      return 2;
+    case 'BB':
+    case 'CV':
+      return 3;
+  }
+}
+
+export const BASE_AIRCRAFT_PRODUCTION = {
+  fighters: {
+    count: 10,
+    requiredAirfieldLevel: 1,
+    requiredIndustryLevel: 1,
+    funds: 450,
+    aluminum: 180,
+  },
+  bombers: {
+    count: 10,
+    requiredAirfieldLevel: 1,
+    requiredIndustryLevel: 2,
+    funds: 450,
+    aluminum: 180,
+  },
+} as const;
+
+export const BASE_SUPPLY_PRODUCTION = {
+  ammo: {
+    amount: 500,
+    requiredIndustryLevel: 1,
+    funds: 200,
+    steel: 180,
+    oil: 0,
+  },
+  fuel: {
+    amount: 500,
+    requiredIndustryLevel: 2,
+    funds: 200,
+    steel: 0,
+    oil: 220,
+  },
+} as const;
+
+/**
  * Production multiplier from base's industryLevel (1..5).
  */
 export function getIndustryMultiplier(industryLevel: number): number {
