@@ -1797,6 +1797,9 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       if ((parsed.activePanel as string) === 'SHIPYARD' || (parsed.activePanel as string) === 'LOGISTICS') {
         parsed.activePanel = 'BASE';
       }
+      if ((parsed.activePanel as string) === 'INTEL') {
+        parsed.activePanel = 'TELEGRAM';
+      }
       for (const migFac of ['USSR', 'RM', 'ROC'] as Faction[]) {
         if (!parsed.factions[migFac]) {
           const initial = createInitialGameState(parsed.scenarioId, migFac);

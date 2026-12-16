@@ -4,6 +4,7 @@ import { ArmyDivisionsPanel } from './ArmyDivisionsPanel';
 import { BaseProductionPanel } from './BaseProductionPanel';
 import { StandingOrderEditor } from './StandingOrderEditor';
 import { DiplomacyPanel } from './DiplomacyPanel';
+import { IntelligencePanel } from './IntelligencePanel';
 import { TechPanel } from './TechPanel';
 import {
   Anchor,
@@ -83,7 +84,9 @@ export const DossierDrawer: React.FC = () => {
         {activePanel === 'FLEET' && <FleetPanel />}
         {activePanel === 'TECH' && <TechPanel />}
         {activePanel === 'DIPLOMACY' && <DiplomacyPanel />}
-        {activePanel === 'INTEL' && <IntelPanel />}
+        {activePanel === 'INTELLIGENCE' && <IntelligencePanel />}
+        {activePanel === 'TELEGRAM' && <TelegramPanel />}
+        {activePanel === 'ADMIRAL' && <AdmiralPanel />}
       </div>
     </aside>
   );
@@ -1620,67 +1623,72 @@ const FleetPanel: React.FC = () => {
   );
 };
 
-/* ==================== INTEL / TELEGRAM PANEL ==================== */
-const IntelPanel: React.FC = () => {
+/* ==================== TELEGRAM PANEL ==================== */
+const TelegramPanel: React.FC = () => {
   const { t } = useTranslation();
   const telegrams = useGameStore((s) => s.telegrams);
+
+  return (
+    <div className="space-y-2">
+      <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
+        <Radio className="h-4 w-4 text-[#8c6d3f]" />
+        {t('panels.intel.latestTelegrams', { count: telegrams.length })}
+      </div>
+      <div className="space-y-2">
+        {telegrams.slice(0, 15).map((tg) => (
+          <div
+            key={tg.id}
+            className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-[#102136]">{tg.title}</span>
+              <span className="font-mono text-[10px] text-[#6b5a42]">{tg.dateStr}</span>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-[#453a2c]">{tg.body}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/* ==================== ADMIRAL PANEL ==================== */
+const AdmiralPanel: React.FC = () => {
+  const { t } = useTranslation();
   const admirals = useGameStore((s) => s.admirals);
   const playerFaction = useGameStore((s) => s.playerFaction);
 
   const myAdmirals = Object.values(admirals).filter((a) => a.faction === playerFaction);
 
   return (
-    <div className="space-y-4">
-      <div>
-        <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
-          <Radio className="h-4 w-4 text-[#8c6d3f]" />
-          {t('panels.intel.latestTelegrams', { count: telegrams.length })}
-        </div>
-        <div className="space-y-2">
-          {telegrams.slice(0, 15).map((tg) => (
-            <div
-              key={tg.id}
-              className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-2.5"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-[#102136]">{tg.title}</span>
-                <span className="font-mono text-[10px] text-[#6b5a42]">{tg.dateStr}</span>
-              </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-[#453a2c]">{tg.body}</p>
-            </div>
-          ))}
-        </div>
+    <div className="space-y-2">
+      <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
+        <Shield className="h-4 w-4 text-[#8c6d3f]" />
+        {t('panels.intel.admiralsDossier')}
       </div>
-
-      <div>
-        <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
-          <Shield className="h-4 w-4 text-[#8c6d3f]" />
-          {t('panels.intel.admiralsDossier')}
-        </div>
-        <div className="space-y-2">
-          {myAdmirals.map((a) => (
-            <div
-              key={a.id}
-              className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-2.5"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-[#102136]">
-                  {getAdmiralName(a)}{' '}
-                  <span className="font-normal text-[#6b532e]">({getAdmiralRank(a)})</span>
-                </span>
-                <span className="font-mono text-[10px] text-[#5e4d36]">
-                  {t('panels.intel.admiralStats', {
-                    command: a.command,
-                    surface: a.surface,
-                    air: a.air,
-                    politics: a.politics,
-                  })}
-                </span>
-              </div>
-              <p className="mt-1 text-[10px] text-[#4a3e2e]">{getAdmiralBio(a)}</p>
+      <div className="space-y-2">
+        {myAdmirals.map((a) => (
+          <div
+            key={a.id}
+            className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-[#102136]">
+                {getAdmiralName(a)}{' '}
+                <span className="font-normal text-[#6b532e]">({getAdmiralRank(a)})</span>
+              </span>
+              <span className="font-mono text-[10px] text-[#5e4d36]">
+                {t('panels.intel.admiralStats', {
+                  command: a.command,
+                  surface: a.surface,
+                  air: a.air,
+                  politics: a.politics,
+                })}
+              </span>
             </div>
-          ))}
-        </div>
+            <p className="mt-1 text-[10px] text-[#4a3e2e]">{getAdmiralBio(a)}</p>
+          </div>
+        ))}
       </div>
     </div>
   );

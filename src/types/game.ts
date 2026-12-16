@@ -618,6 +618,6 @@ export interface GameState {
   selectedBaseId: string | null;
   selectedFleetId: string | null;
   selectedDivisionId: string | null;
-  activePanel: 'NONE' | 'BASE' | 'ARMY' | 'FLEET' | 'TECH' | 'DIPLOMACY' | 'INTEL';
+  activePanel: 'NONE' | 'BASE' | 'ARMY' | 'FLEET' | 'TECH' | 'DIPLOMACY' | 'INTELLIGENCE' | 'TELEGRAM' | 'ADMIRAL';
   winner: Alliance | null;
 }

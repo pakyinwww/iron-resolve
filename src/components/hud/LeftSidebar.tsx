@@ -1,10 +1,12 @@
 import React from 'react';
 import {
   Anchor,
+  Eye,
   FlaskConical,
   Handshake,
   MapPin,
   Radio,
+  Shield,
   Swords,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +35,9 @@ export const LeftSidebar: React.FC = () => {
     { id: 'FLEET', label: t('hud.nav.FLEET'), icon: Anchor },
     { id: 'TECH', label: t('hud.nav.TECH'), icon: FlaskConical },
     { id: 'DIPLOMACY', label: t('hud.nav.DIPLOMACY'), icon: Handshake },
-    { id: 'INTEL', label: t('hud.nav.INTEL'), icon: Radio, badge: unreadCount },
+    { id: 'INTELLIGENCE', label: t('hud.nav.INTELLIGENCE'), icon: Eye },
+    { id: 'TELEGRAM', label: t('hud.nav.TELEGRAM'), icon: Radio, badge: unreadCount },
+    { id: 'ADMIRAL', label: t('hud.nav.ADMIRAL'), icon: Shield },
   ];
 
   return (
