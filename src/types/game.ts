@@ -1,11 +1,11 @@
-export type Faction = 'IJN' | 'KMS' | 'USN' | 'RN' | 'USSR';
+export type Faction = 'IJN' | 'KMS' | 'RM' | 'USN' | 'RN' | 'USSR' | 'ROC';
 
 export type Alliance = 'AXIS' | 'ALLIES';
 
-export const ALL_FACTIONS: Faction[] = ['IJN', 'KMS', 'USN', 'RN', 'USSR'];
+export const ALL_FACTIONS: Faction[] = ['IJN', 'KMS', 'RM', 'USN', 'RN', 'USSR', 'ROC'];
 
 export function getAlliance(faction: Faction): Alliance {
-  return faction === 'IJN' || faction === 'KMS' ? 'AXIS' : 'ALLIES';
+  return faction === 'IJN' || faction === 'KMS' || faction === 'RM' ? 'AXIS' : 'ALLIES';
 }
 
 export function isNeutral(a: Faction, b: Faction, scenarioId: string): boolean {
@@ -47,6 +47,15 @@ export const FACTION_META: Record<
     badgeBg: '#464f59',
     flagLabel: '鐵十字',
   },
+  RM: {
+    name: '義大利王國政府',
+    shortName: '義大利政府',
+    hqBaseId: 'taranto',
+    alliance: 'AXIS',
+    color: '#6b8e23',
+    badgeBg: '#55701c',
+    flagLabel: '三色旗',
+  },
   USN: {
     name: '美利堅合眾國政府',
     shortName: '美國政府',
@@ -73,6 +82,15 @@ export const FACTION_META: Record<
     color: '#2e8b57',
     badgeBg: '#257047',
     flagLabel: '聯合旗',
+  },
+  ROC: {
+    name: '中華民國政府',
+    shortName: '中國政府',
+    hqBaseId: 'chongqing',
+    alliance: 'ALLIES',
+    color: '#0891b2',
+    badgeBg: '#0e7490',
+    flagLabel: '青天白日旗',
   },
 };
 
@@ -600,6 +618,6 @@ export interface GameState {
   selectedBaseId: string | null;
   selectedFleetId: string | null;
   selectedDivisionId: string | null;
-  activePanel: 'NONE' | 'BASE' | 'ARMY' | 'FLEET' | 'LOGISTICS' | 'TECH' | 'INTEL';
+  activePanel: 'NONE' | 'BASE' | 'ARMY' | 'FLEET' | 'TECH' | 'DIPLOMACY' | 'INTEL';
   winner: Alliance | null;
 }

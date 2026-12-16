@@ -288,9 +288,9 @@ export function createInitialGameState(
   );
   addFleet(
     'kms_f3',
-    '地中海突擊艦隊',
+    '挪威突擊艦隊',
     'KMS',
-    'taranto',
+    'bergen',
     'marschall',
     [
       ['kms_bismarck', '沙恩霍斯特'],
@@ -298,6 +298,50 @@ export function createInitialGameState(
       ['kms_hipper', '布呂歇爾'],
       ['kms_z36', 'Z-25'],
     ]
+  );
+
+  // ================= RM (ITALY) FLEETS =================
+  addFleet(
+    'rm_f1',
+    '義大利第一主力艦隊',
+    'RM',
+    'taranto',
+    'iachino',
+    isAlt
+      ? [
+          ['rm_up41', '帝國號 (UP.41)'],
+          ['rm_littorio', '利托里奧號'],
+          ['rm_aquila', '天鷹號'],
+          ['rm_zara', '札拉號'],
+          ['rm_soldati', '士兵號'],
+        ]
+      : [
+          ['rm_littorio', '利托里奧號'],
+          ['rm_littorio', '維內托號'],
+          ['rm_zara', '札拉號'],
+          ['rm_condottieri', '奧斯塔公爵'],
+          ['rm_soldati', '士兵號'],
+        ]
+  );
+  addFleet(
+    'rm_f2',
+    '地中海破襲艦隊',
+    'RM',
+    'tripoli',
+    'sansonetti',
+    isAlt
+      ? [
+          ['rm_cavour', '加富爾伯爵'],
+          ['rm_zara', '菲烏梅號'],
+          ['rm_soldati', '阿維埃雷號'],
+          ['rm_cagni', '卡尼號'],
+        ]
+      : [
+          ['rm_cavour', '加富爾伯爵'],
+          ['rm_zara', '菲烏梅號'],
+          ['rm_soldati', '阿維埃雷號'],
+          ['rm_marconi', '馬可尼號'],
+        ]
   );
 
   // ================= USN FLEETS =================
@@ -430,6 +474,30 @@ export function createInitialGameState(
     ['ussr_shchuka', 'Shch-102'],
   ]);
 
+  // ================= ROC (CHINA) FLEETS =================
+  addFleet(
+    'roc_f1',
+    '東南第一艦隊',
+    'ROC',
+    'fuzhou',
+    'chen_shaokuan',
+    isAlt
+      ? [
+          ['roc_kunlun', '崑崙號'],
+          ['roc_zhongshan_cvl', '中山號'],
+          ['roc_chongqing', '重慶號'],
+          ['roc_fujian', '福建號'],
+          ['roc_qianlong_ss', '潛龍一號'],
+        ]
+      : [
+          ['roc_chongqing', '重慶號'],
+          ['roc_ninghai', '寧海號'],
+          ['roc_ninghai', '平海號'],
+          ['roc_fujian', '福建號'],
+          ['roc_yongfeng', '永豐號'],
+        ]
+  );
+
   const baseTech = isAlt
     ? ['radar_1', 'radar_2', 'air_1', 'air_2', 'ord_1', 'ord_2', 'ord_3']
     : isMidway
@@ -439,9 +507,11 @@ export function createInitialGameState(
   const opTargets: Record<Faction, string> = {
     IJN: scenarioId === 'tora_1941' ? 'singapore' : scenarioId === 'midway_1942' ? 'midway' : 'pearl_harbor',
     KMS: scenarioId === 'tora_1941' ? 'gibraltar' : 'scapa_flow',
+    RM: scenarioId === 'tora_1941' ? 'alexandria' : 'gibraltar',
     USN: scenarioId === 'tora_1941' ? 'truk' : 'saipan',
     USSR: 'narvik',
     RN: scenarioId === 'tora_1941' ? 'taranto' : 'brest',
+    ROC: scenarioId === 'tora_1941' ? 'shanghai' : 'takao',
   };
 
   const factions = {} as Record<Faction, FactionState>;
@@ -518,7 +588,8 @@ export function createInitialGameState(
 
   addDivision('kms_div1', '第1裝甲師團', 'KMS', 'berlin', ['ARMOR', 'ARMOR', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
   addDivision('kms_div2', '東線後勤運輸隊', 'KMS', 'warsaw', ['TRUCK', 'TRUCK', 'INFANTRY']);
-  addDivision('kms_gar_tripoli', '非洲軍團守備師', 'KMS', 'tripoli', ['INFANTRY', 'ARMOR']);
+  addDivision('rm_div_rome', '義大利本土主力師', 'RM', 'rome', ['ARMOR', 'INFANTRY', 'INFANTRY', 'TRUCK']);
+  addDivision('rm_gar_tripoli', '利比亞裝甲守備師', 'RM', 'tripoli', ['INFANTRY', 'ARMOR', 'ARTILLERY']);
   addDivision('ussr_div1', '近衛第1機械化師團', 'USSR', 'moscow', ['ARMOR', 'INFANTRY', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
   addDivision('ussr_div2', '高加索油料運輸隊', 'USSR', 'baku', ['TRUCK', 'TRUCK', 'INFANTRY']);
   addDivision('ussr_gar_smolensk', '斯摩棱斯克守備師', 'USSR', 'smolensk', ['INFANTRY', 'INFANTRY']);
@@ -533,14 +604,21 @@ export function createInitialGameState(
   addDivision('rn_div1', '第8軍團主力師', 'RN', 'cairo', ['ARMOR', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
   addDivision('rn_gar_alamein', '阿拉曼守備旅', 'RN', 'el_alamein', ['INFANTRY', 'INFANTRY']);
   addDivision('rn_gar_singapore', '馬來亞守備師', 'RN', 'singapore', ['INFANTRY']);
+  addDivision('roc_div_chongqing', '國軍第1主力軍', 'ROC', 'chongqing', ['INFANTRY', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
+  addDivision('roc_div_changsha', '第九戰區長沙守備軍', 'ROC', 'changsha', ['INFANTRY', 'INFANTRY', 'ARTILLERY']);
+  addDivision('roc_div_kunming', '滇緬運輸遠征軍', 'ROC', 'kunming', ['INFANTRY', 'TRUCK', 'TRUCK']);
+  addDivision('roc_div_xian', '關中防衛師', 'ROC', 'xian', ['INFANTRY', 'INFANTRY']);
+  addDivision('roc_gar_fuzhou', '東南沿海守備師', 'ROC', 'fuzhou', ['INFANTRY', 'ARTILLERY']);
 
   // Attach 1 starter Transport Ship (AO) to each faction's primary task force (can carry cargo OR 1 division)
   const starterTransportMap: Array<[string, string, string]> = [
     ['ijn_f1', 'ijn_ao', '第一號運輸艦'],
     ['kms_f1', 'kms_ao', '阿爾特馬克運輸艦'],
+    ['rm_f1', 'rm_ao', '布倫內羅運輸艦'],
     ['usn_f1', 'usn_ao', '西馬龍運輸艦'],
     ['rn_f1', 'rn_ao', 'HMS Wave Transport'],
     ['ussr_f1', 'ussr_tanker', '莫斯科運輸艦'],
+    ['roc_f1', 'roc_ao', '太康運輸艦'],
   ];
   for (const [fleetId, bpId, shipName] of starterTransportMap) {
     const fl = fleets[fleetId];

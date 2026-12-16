@@ -132,7 +132,7 @@ export const TitleScreen: React.FC = () => {
                 </h2>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-1">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
                 {(
                   [
                     {
@@ -144,6 +144,11 @@ export const TitleScreen: React.FC = () => {
                       id: 'KMS' as Faction,
                       tagBg: 'bg-[#464f59]',
                       activeBorder: 'border-[#333c45] bg-[#f4f6f8]',
+                    },
+                    {
+                      id: 'RM' as Faction,
+                      tagBg: 'bg-[#55701c]',
+                      activeBorder: 'border-[#4a6318] bg-[#f5f9ee]',
                     },
                     {
                       id: 'USN' as Faction,
@@ -159,6 +164,11 @@ export const TitleScreen: React.FC = () => {
                       id: 'USSR' as Faction,
                       tagBg: 'bg-[#a94c08]',
                       activeBorder: 'border-[#a94c08] bg-[#fff7e8]',
+                    },
+                    {
+                      id: 'ROC' as Faction,
+                      tagBg: 'bg-[#0e7490]',
+                      activeBorder: 'border-[#0e7490] bg-[#eefafd]',
                     },
                   ] as const
                 ).map((fac) => (

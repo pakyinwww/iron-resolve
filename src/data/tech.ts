@@ -150,7 +150,14 @@ export const TECH_TREE: TechNode[] = [
     isAltHistory: true,
     bonuses: {
       torpedo: 15,
-      unlockShipBlueprintIds: ['ijn_i400', 'usn_balao_heavy', 'kms_type_xxi', 'rn_t_heavy'],
+      unlockShipBlueprintIds: [
+        'ijn_i400',
+        'usn_balao_heavy',
+        'kms_type_xxi',
+        'rn_t_heavy',
+        'rm_cagni',
+        'roc_qianlong_ss',
+      ],
     },
   },
   {
@@ -164,7 +171,14 @@ export const TECH_TREE: TechNode[] = [
     isAltHistory: true,
     bonuses: {
       firepower: 20,
-      unlockShipBlueprintIds: ['ijn_super_yamato', 'usn_montana', 'kms_h44', 'rn_lion'],
+      unlockShipBlueprintIds: [
+        'ijn_super_yamato',
+        'usn_montana',
+        'kms_h44',
+        'rn_lion',
+        'rm_up41',
+        'roc_kunlun',
+      ],
     },
   },
 

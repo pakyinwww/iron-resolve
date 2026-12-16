@@ -1794,24 +1794,31 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       parsed.regiments ??= {};
       parsed.divisions ??= {};
       parsed.selectedDivisionId ??= null;
-      if ((parsed.activePanel as string) === 'SHIPYARD') {
+      if ((parsed.activePanel as string) === 'SHIPYARD' || (parsed.activePanel as string) === 'LOGISTICS') {
         parsed.activePanel = 'BASE';
       }
-      if (!parsed.factions.USSR) {
-        const initial = createInitialGameState(parsed.scenarioId, 'USSR');
-        parsed.factions.USSR = initial.factions.USSR;
-        parsed.factions.USSR.currentOperation = null;
-        for (const base of Object.values(initial.bases)) {
-          if (base.faction === 'USSR') parsed.bases[base.id] = base;
-          else parsed.bases[base.id].neighbors = base.neighbors;
-        }
-        for (const fleet of Object.values(initial.fleets)) {
-          if (fleet.faction !== 'USSR') continue;
-          parsed.fleets[fleet.id] = { ...fleet, detected: false };
-          for (const id of fleet.shipIds) parsed.ships[id] = initial.ships[id];
-        }
-        for (const admiral of Object.values(initial.admirals)) {
-          if (admiral.faction === 'USSR') parsed.admirals[admiral.id] = admiral;
+      for (const migFac of ['USSR', 'RM', 'ROC'] as Faction[]) {
+        if (!parsed.factions[migFac]) {
+          const initial = createInitialGameState(parsed.scenarioId, migFac);
+          parsed.factions[migFac] = initial.factions[migFac];
+          parsed.factions[migFac].currentOperation = null;
+          for (const base of Object.values(initial.bases)) {
+            if (base.faction === migFac) parsed.bases[base.id] = base;
+            else if (parsed.bases[base.id]) parsed.bases[base.id].neighbors = base.neighbors;
+          }
+          for (const fleet of Object.values(initial.fleets)) {
+            if (fleet.faction !== migFac) continue;
+            parsed.fleets[fleet.id] = { ...fleet, detected: false };
+            for (const id of fleet.shipIds) parsed.ships[id] = initial.ships[id];
+          }
+          for (const admiral of Object.values(initial.admirals)) {
+            if (admiral.faction === migFac) parsed.admirals[admiral.id] = admiral;
+          }
+          for (const div of Object.values(initial.divisions)) {
+            if (div.faction !== migFac) continue;
+            parsed.divisions[div.id] = div;
+            for (const rid of div.regimentIds) parsed.regiments[rid] = initial.regiments[rid];
+          }
         }
       }
       // Older saves used hand-placed ports. Keep ships at sea at their saved positions.

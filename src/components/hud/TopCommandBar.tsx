@@ -36,8 +36,13 @@ export const TopCommandBar: React.FC = () => {
   const pf = factions[playerFaction];
   const dateStr = formatGameDate(startDate, dayCount, i18n.language);
   const numLocale = i18n.language === 'en' ? 'en-US' : 'zh-Hant';
-  const axisVP = factions.IJN.victoryPoints + factions.KMS.victoryPoints;
-  const alliesVP = factions.USN.victoryPoints + factions.RN.victoryPoints + factions.USSR.victoryPoints;
+  const axisVP =
+    factions.IJN.victoryPoints + factions.KMS.victoryPoints + factions.RM.victoryPoints;
+  const alliesVP =
+    factions.USN.victoryPoints +
+    factions.RN.victoryPoints +
+    factions.USSR.victoryPoints +
+    factions.ROC.victoryPoints;
   const totalVP = Math.max(1, axisVP + alliesVP);
   const axisPct = Math.round((axisVP / totalVP) * 100);
 

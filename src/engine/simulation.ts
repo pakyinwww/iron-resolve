@@ -962,9 +962,11 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
     const cruiserMap: Record<Faction, string> = {
       IJN: 'ijn_takao',
       KMS: 'kms_hipper',
+      RM: 'rm_zara',
       USN: 'usn_baltimore',
       RN: 'rn_county',
       USSR: 'ussr_kirov',
+      ROC: 'roc_chongqing',
     };
     const bp = SHIP_BLUEPRINTS.find((b) => b.id === cruiserMap[aiFaction]);
     if (bp) {

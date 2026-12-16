@@ -847,6 +847,9 @@ export const PacificMapCanvas: React.FC = () => {
             <span className="h-2 w-2 rounded-full bg-[#5c6670]" /> KMS
           </span>
           <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#6b8e23]" /> RM
+          </span>
+          <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-[#1f6aa5]" /> USN
           </span>
           <span className="inline-flex items-center gap-1">
@@ -854,6 +857,9 @@ export const PacificMapCanvas: React.FC = () => {
           </span>
           <span className="inline-flex items-center gap-1">
             <span className="h-2 w-2 rounded-full bg-[#d97706]" /> USSR
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2 w-2 rounded-full bg-[#0891b2]" /> ROC
           </span>
         </div>
       </div>

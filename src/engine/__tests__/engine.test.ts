@@ -12,13 +12,13 @@ import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
 describe('IRON RESOLVE Global World Engine', () => {
-  it('initializes all 3 scenarios for all 5 global naval powers with 61 world bases (47 ports + 14 inland)', () => {
+  it('initializes all 3 scenarios for all 7 global powers with 67 world bases (48 ports + 19 inland)', () => {
     for (const sc of SCENARIOS) {
       for (const fac of ALL_FACTIONS) {
         const state = createInitialGameState(sc.id, fac);
-        expect(Object.keys(state.bases)).toHaveLength(61);
-        expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(12);
-        expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(50);
+        expect(Object.keys(state.bases)).toHaveLength(67);
+        expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(15);
+        expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(60);
         expect(state.factions[fac].resources.funds).toBeGreaterThan(0);
       }
     }
@@ -163,10 +163,11 @@ describe('Soviet campaigns', () => {
     expect(Boolean(next.activeBattle)).toBe(scenario.isAltHistory);
   });
 
-  it('requires Murmansk for Axis victory and credits Soviet captures', () => {
+  it('requires Murmansk and Chongqing for Axis victory, and Taranto for Allied victory', () => {
     const state = createInitialGameState('tora_1941', 'USSR');
     state.bases.scapa_flow.faction = 'KMS';
     state.bases.san_francisco.faction = 'IJN';
+    state.bases.chongqing.faction = 'IJN';
     state.activeBattle = initiateBattle(state, 'kms_f1', 'ussr_f1', 'murmansk');
     expect(applyBattleResult(state).winner).toBeNull();
     state.activeBattle.baseCaptured = true;
@@ -174,9 +175,32 @@ describe('Soviet campaigns', () => {
 
     const allies = createInitialGameState('tora_1941', 'USSR');
     allies.bases.kure.faction = 'USN';
+    allies.bases.taranto.faction = 'RN';
     allies.activeBattle = initiateBattle(allies, 'ussr_f2', 'kms_f1', 'kiel');
     allies.activeBattle.baseCaptured = true;
     expect(applyBattleResult(allies).winner).toBe('ALLIES');
+  });
+
+  it('initializes Italy (RM) and China (ROC) with bases, fleets, divisions, and alt-history super ships', () => {
+    for (const sc of SCENARIOS) {
+      const rmState = createInitialGameState(sc.id, 'RM');
+      expect(rmState.bases.taranto.faction).toBe('RM');
+      expect(rmState.bases.rome.faction).toBe('RM');
+      expect(rmState.bases.tripoli.faction).toBe('RM');
+      expect(rmState.fleets.rm_f1.faction).toBe('RM');
+      expect(rmState.divisions.rm_div_rome.faction).toBe('RM');
+      expect(Object.values(rmState.ships).some((s) => s.blueprintId === 'rm_up41')).toBe(sc.isAltHistory);
+
+      const rocState = createInitialGameState(sc.id, 'ROC');
+      expect(rocState.bases.chongqing.faction).toBe('ROC');
+      expect(rocState.bases.kunming.faction).toBe('ROC');
+      expect(rocState.bases.changsha.faction).toBe('ROC');
+      expect(rocState.bases.xian.faction).toBe('ROC');
+      expect(rocState.bases.fuzhou.faction).toBe('ROC');
+      expect(rocState.fleets.roc_f1.faction).toBe('ROC');
+      expect(rocState.divisions.roc_div_chongqing.faction).toBe('ROC');
+      expect(Object.values(rocState.ships).some((s) => s.blueprintId === 'roc_kunlun')).toBe(sc.isAltHistory);
+    }
   });
 
   it('upgrades a four-power save without resetting existing progress', () => {

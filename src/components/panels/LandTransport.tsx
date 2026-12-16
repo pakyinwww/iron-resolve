@@ -11,7 +11,7 @@ import {
 import { getBaseName } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
 
-export function LandTransport({ baseId }: { baseId?: string }) {
+export function LandTransport({ baseId, embedded = false }: { baseId?: string; embedded?: boolean }) {
   const { t } = useTranslation();
   const state = useGameStore();
   const { bases, factions, playerFaction, landShipments, landLineStates, dayCount, sendLand, upgradeLandLineRail } =
@@ -26,9 +26,15 @@ export function LandTransport({ baseId }: { baseId?: string }) {
   const name = (id: string) => (bases[id] ? getBaseName(bases[id]) : t('rail.' + id));
 
   return (
-    <section className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3 text-[11px] text-[#453a2c]">
-      <h4 className="flex items-center gap-2 text-sm font-bold text-[#102136]">
-        <TrainFront size={16} />
+    <section
+      className={
+        embedded
+          ? 'rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-2.5 text-[11px] text-[#453a2c]'
+          : 'rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3 text-[11px] text-[#453a2c]'
+      }
+    >
+      <h4 className={`flex items-center gap-2 font-bold text-[#102136] ${embedded ? 'text-xs' : 'text-sm'}`}>
+        <TrainFront size={embedded ? 14 : 16} />
         {t('rail.title')}
       </h4>
       <p className="my-2 leading-relaxed">{t('rail.help')}</p>

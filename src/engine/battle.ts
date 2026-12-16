@@ -1308,10 +1308,15 @@ export function applyBattleResult(state: GameState): GameState {
       fleets[battle.attackerFleetId] &&
       battle.stance === 'RETREAT'
     ) {
-      // Return attacker to origin base if retreating
+      // Return attacker to origin base (or friendly port if HQ is inland) if retreating
       const fl = fleets[battle.attackerFleetId];
-      const home = fl.originBaseId ?? FACTION_META[fl.faction].hqBaseId;
-      if (bases[home]) {
+      const hqId = FACTION_META[fl.faction].hqBaseId;
+      const home =
+        (fl.originBaseId && bases[fl.originBaseId]?.portLevel > 0 ? fl.originBaseId : null) ??
+        (bases[hqId]?.portLevel > 0 ? hqId : null) ??
+        Object.values(bases).find((cand) => cand.faction === fl.faction && cand.portLevel > 0)?.id ??
+        hqId;
+      if (bases[home] && bases[home].portLevel > 0) {
         fleets[battle.attackerFleetId] = {
           ...fl,
           targetBaseId: home,

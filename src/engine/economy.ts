@@ -166,6 +166,9 @@ const BREADBASKET_BASE_IDS = new Set([
   'new_york',
   'bombay',
   'rio',
+  'chongqing',
+  'changsha',
+  'rome',
 ]);
 
 export function getBaseDailyFoodOutput(base: Pick<Base, 'id' | 'isHQ' | 'baseType' | 'portLevel' | 'industryLevel' | 'dailyFood'>): number {
@@ -255,9 +258,11 @@ export function syncFactionResourceTotals(
   const totals: Record<Faction, LocalStockpile> = {
     IJN: { steel: 0, oil: 0, aluminum: 0 },
     KMS: { steel: 0, oil: 0, aluminum: 0 },
+    RM: { steel: 0, oil: 0, aluminum: 0 },
     USN: { steel: 0, oil: 0, aluminum: 0 },
     RN: { steel: 0, oil: 0, aluminum: 0 },
     USSR: { steel: 0, oil: 0, aluminum: 0 },
+    ROC: { steel: 0, oil: 0, aluminum: 0 },
   };
 
   for (const base of Object.values(bases)) {

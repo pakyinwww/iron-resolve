@@ -2,8 +2,8 @@ import React from 'react';
 import {
   Anchor,
   FlaskConical,
+  Handshake,
   MapPin,
-  Package,
   Radio,
   Ship,
   Swords,
@@ -38,8 +38,8 @@ export const LeftSidebar: React.FC = () => {
     { id: 'ARMY', label: t('hud.nav.ARMY'), icon: Swords },
     { id: 'BASE', label: t('hud.nav.BASE'), icon: MapPin },
     { id: 'FLEET', label: t('hud.nav.FLEET'), icon: Anchor },
-    { id: 'LOGISTICS', label: t('hud.nav.LOGISTICS'), icon: Package },
     { id: 'TECH', label: t('hud.nav.TECH'), icon: FlaskConical },
+    { id: 'DIPLOMACY', label: t('hud.nav.DIPLOMACY'), icon: Handshake },
     { id: 'INTEL', label: t('hud.nav.INTEL'), icon: Radio, badge: unreadCount },
   ];
 
