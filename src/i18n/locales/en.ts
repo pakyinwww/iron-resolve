@@ -169,7 +169,7 @@ export const en = {
       TECH: 'Defense R&D',
       DIPLOMACY: 'Diplomacy',
       INTELLIGENCE: 'Intelligence',
-      TELEGRAM: 'Dispatches',
+      TELEGRAM: 'Rumors',
       ADMIRAL: 'Commanders',
     },
     activeFleets: 'Active Fleets ({{count}})',
@@ -352,7 +352,7 @@ export const en = {
       TECH: 'Defense R&D — Historical & Alt-History',
       DIPLOMACY: 'Diplomacy & Global Alliances',
       INTELLIGENCE: 'National Intelligence — Tech & Weapons',
-      TELEGRAM: 'Government Dispatches',
+      TELEGRAM: 'Wartime Rumors & World Press',
       ADMIRAL: 'Commanders Dossier',
     },
     army: {
@@ -1635,6 +1635,96 @@ export const en = {
       baseAirstrikeFleetBody:
         '{{origin}} air corps launched [{{models}}] against {{target}}, dealing {{dmg}} damage{{sunkNote}}. Lost {{planesLost}} aircraft.',
       sunkNote: ', sinking {{ships}}',
+    },
+  },
+  rumors: {
+    subtitle: 'Unverified whispers from neutral ports, merchant radios, and wartime press wires',
+    empty: 'No rumors or world press clippings match this filter yet.',
+    tabs: {
+      ALL: 'All',
+      RUMOR: 'Whispers',
+      WORLD: 'World Press',
+      GOSSIP: 'Gossip',
+    },
+    categoryLabel: {
+      RUMOR: 'Whisper',
+      WORLD: 'World',
+      GOSSIP: 'Rumor',
+    },
+    sources: {
+      merchant: 'Merchant Sighting',
+      dockyard: 'Dockyard Talk',
+      mail: 'Intercepted Mail',
+      rail: 'Railside Report',
+      wire: 'World Press Wire',
+      press: 'Wartime Tabloid',
+    },
+    sizeMajor: 'major battle-group',
+    sizeMedium: 'medium task-force',
+    sizeSmall: 'small detachment',
+    fleetMoveTitle: 'At Sea: {{faction}} Fleet Sighted',
+    fleetMoveBody:
+      'Neutral merchant sailors at port report spotting a {{size}} {{faction}} formation near {{region}}, steaming under radio silence roughly toward {{base}}.',
+    dockyardTitle: 'Dockyard Whispers: New Hull at {{base}}',
+    dockyardBody:
+      'Dockworkers around {{base}} whisper that {{faction}} slips are burning midnight oil on a new {{shipClass}}, rumored to be nearing launch.',
+    supplyTitle: 'Frontline Rumor: {{base}} Low on Supplies',
+    supplyBody:
+      'Intercepted civilian letters and fishermen accounts suggest {{faction}} forces at {{base}} are running short on supplies, with morale wearing thin.',
+    armyMoveTitle: 'Border Whispers: {{faction}} Troops Moving',
+    armyMoveBody:
+      'Locals along the rail lines report frequent {{faction}} troop trains heading toward {{base}}, sparking talk of an imminent ground offensive.',
+    opening: {
+      marco_polo_1937: {
+        title: 'Storm Clouds: Tension Builds Across Eurasia',
+        body: 'Consulates and harbor taverns buzz with unease—border incidents flare in North China while European powers quietly rearm for a coming storm.',
+      },
+      tora_1941: {
+        title: 'EXTRA: Global War Erupts Across Four Oceans',
+        body: 'Press wires flash nonstop as gunfire echoes across the Pacific, Atlantic, and Mediterranean. Neutral freighters scatter as battle fleets put to sea.',
+      },
+      midway_1942: {
+        title: 'Turning Point: Decisive Naval Clashes Loom',
+        body: 'Military columnists in neutral capitals warn that both the Pacific and Atlantic theaters are nearing a decisive clash for command of the seas.',
+      },
+      iron_ocean_1943: {
+        title: 'World Wire: Allied Counteroffensives Gather Steam',
+        body: 'Diplomatic whispers from Lisbon and Geneva suggest the war has entered a grueling phase of shipyard output, convoy escorts, and amphibious counterattacks.',
+      },
+    },
+    gossip: {
+      shippingInsurance: {
+        title: 'Neutral Shipping Insurance Rates Skyrocket',
+        body: 'Maritime brokers in Lisbon and London complain that war-risk premiums have hit record highs, leaving nervous freighter captains reluctant to sail.',
+      },
+      blackMarketFuel: {
+        title: 'Black-Market Bunker Oil Doubles in Neutral Ports',
+        body: 'Word from neutral harbors says black-market marine fuel has doubled overnight—sailors joke that a drum of diesel now buys more favors than a crate of whisky.',
+      },
+      wolfpackWhisper: {
+        title: 'Harbor Talk: Submarine Packs Stalking the Lanes',
+        body: 'Escort crews coming ashore speak in hushed tones of periscope sightings and midnight torpedo tracks; nobody dares light a cigarette on deck anymore.',
+      },
+      neutralDiplomats: {
+        title: 'Salon Whispers: High Commands Plotting Major Drives',
+        body: 'Diplomatic dinners in neutral capitals swirl with speculation as general staffs burn the midnight oil over maps of the next big campaign.',
+      },
+      radioSilence: {
+        title: 'Shortwave Bands Fall Eerily Quiet',
+        body: 'Amateur radio operators note that usually busy naval and merchant shortwave channels have gone dead silent—old hands call it the calm before a major sortie.',
+      },
+      acePilotLegend: {
+        title: 'Tall Tales of Ace Pilots Sweep the Harbors',
+        body: 'Wildly embellished stories of rival ace pilots are making the rounds among airfield mechanics and carrier crews, fueling fierce tavern wagers.',
+      },
+      docksideRationing: {
+        title: 'Wartime Rationing Tightens; Coffee & Rubber Scarce',
+        body: 'New ration notices line harbor storefronts as real coffee beans and rubber tires vanish; sailors home on leave are mostly asked to bring soap and tinned meat.',
+      },
+      monsoonTalk: {
+        title: 'Veteran Skippers Warn of Sudden Squalls Ahead',
+        body: 'Seasoned merchant captains shake their heads at erratic barometers this season, warning carrier air groups to brace for sudden ocean squalls.',
+      },
     },
   },
 } as const;

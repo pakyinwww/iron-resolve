@@ -17,7 +17,7 @@ import { getDistance } from '../../engine/pathfinding';
 import { getFleetBombardRange, isTargetInRange } from '../../engine/tacticalStrike';
 import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
-import { AircraftStock, AirstrikeMode, Base, Fleet, isHostile, isNeutral } from '../../types/game';
+import { AircraftStock, AirstrikeMode, Base, FACTION_META, Fleet, isHostile, isNeutral } from '../../types/game';
 import { BaseAircraftPickerModal } from './BaseAircraftPickerModal';
 import {
   buildStaticMapCanvas,
@@ -33,6 +33,7 @@ import {
 
 const MAP_W = WORLD_MAP_W;
 const MAP_H = WORLD_MAP_H;
+const INITIAL_START_ZOOM = 2.8;
 const markerScale = (zoom: number) => Math.min(1, 1.35 / zoom);
 
 /** Converts map pixel coordinates into approximate nautical latitude / longitude text. */
@@ -74,7 +75,7 @@ export const PacificMapCanvas: React.FC = () => {
   const setTacticalAirstrikeMode = useGameStore((s) => s.setTacticalAirstrikeMode);
   const executeTacticalStrike = useGameStore((s) => s.executeTacticalStrike);
 
-  const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 0.82 });
+  const [camera, setCamera] = useState({ x: 0, y: 0, zoom: INITIAL_START_ZOOM });
   const [waypointMode, setWaypointMode] = useState(false);
   const [showLand, setShowLand] = useState(true);
   const [showBorders, setShowBorders] = useState(false);
@@ -210,12 +211,31 @@ export const PacificMapCanvas: React.FC = () => {
     });
   }, [i18n.language, t]);
 
-  // Fit initial view once container mounts
+  // Focus initial view on the player faction's HQ at start zoom
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const w = el.clientWidth;
     const h = el.clientHeight;
+    const currentBases = useGameStore.getState().bases;
+    const hqBaseId =
+      playerFaction === 'FRA' && scenarioId === 'marco_polo_1937'
+        ? 'brest'
+        : FACTION_META[playerFaction].hqBaseId;
+    const hqBase =
+      currentBases[hqBaseId] ??
+      Object.values(currentBases).find((b) => b.faction === playerFaction && b.isHQ) ??
+      Object.values(currentBases).find((b) => b.faction === playerFaction);
+
+    if (hqBase) {
+      setCamera({
+        zoom: INITIAL_START_ZOOM,
+        x: w / 2 - hqBase.x * INITIAL_START_ZOOM,
+        y: h / 2 - hqBase.y * INITIAL_START_ZOOM,
+      });
+      return;
+    }
+
     const fitZoom = Math.min(w / MAP_W, h / MAP_H) * 0.96;
     const clampedZoom = Math.max(0.42, Math.min(1.15, fitZoom));
     setCamera({
@@ -223,7 +243,7 @@ export const PacificMapCanvas: React.FC = () => {
       x: (w - MAP_W * clampedZoom) / 2,
       y: (h - MAP_H * clampedZoom) / 2,
     });
-  }, []);
+  }, [playerFaction, scenarioId]);
 
   // Keep canvas sized cleanly on container resize + run smooth 60fps dynamic overlay loop
   useEffect(() => {

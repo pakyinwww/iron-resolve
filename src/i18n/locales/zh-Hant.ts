@@ -166,7 +166,7 @@ export const zhHant = {
       TECH: '軍工科技',
       DIPLOMACY: '外交',
       INTELLIGENCE: '情報',
-      TELEGRAM: '電報',
+      TELEGRAM: '戰時傳聞',
       ADMIRAL: '將領',
     },
     activeFleets: '現役艦隊 ({{count}})',
@@ -349,7 +349,7 @@ export const zhHant = {
       TECH: '軍工技術本部 — 史實與架空研發',
       DIPLOMACY: '外交與國際陣營',
       INTELLIGENCE: '列強情報 — 科技與兵器',
-      TELEGRAM: '政府電報',
+      TELEGRAM: '戰時傳聞與世界局勢',
       ADMIRAL: '將領檔案',
     },
     army: {
@@ -1402,6 +1402,96 @@ export const zhHant = {
       baseAirstrikeFleetBody:
         '{{origin}} 基地航空隊出動【{{models}}】空襲 {{target}}，造成 {{dmg}} 點傷害{{sunkNote}}，我方損失軍機 {{planesLost}} 架。',
       sunkNote: '，擊沉 {{ships}}',
+    },
+  },
+  rumors: {
+    subtitle: '來自中立港口、商船無線電與各國戰時報社的未證實傳聞與局勢快訊',
+    empty: '目前沒有符合條件的傳聞或局勢報導。',
+    tabs: {
+      ALL: '全部',
+      RUMOR: '敵情風聲',
+      WORLD: '世界局勢',
+      GOSSIP: '戰時八卦',
+    },
+    categoryLabel: {
+      RUMOR: '風聲',
+      WORLD: '局勢',
+      GOSSIP: '傳聞',
+    },
+    sources: {
+      merchant: '商船目擊',
+      dockyard: '港口密聞',
+      mail: '截獲信件',
+      rail: '鐵路沿線',
+      wire: '世界通訊社',
+      press: '戰時小報',
+    },
+    sizeMajor: '主力級',
+    sizeMedium: '中型特遣',
+    sizeSmall: '小型分遣',
+    fleetMoveTitle: '海上目擊：{{faction}}艦隊疑似調動',
+    fleetMoveBody:
+      '據中立商船船員在港口酒館透露，一支{{size}}規模的{{faction}}艦隊近日在{{region}}附近現蹤，航向似朝{{base}}一帶推進，全程無線電靜默。',
+    dockyardTitle: '船塢風聲：{{base}}趕工主力艦',
+    dockyardBody:
+      '從{{base}}流出的碼頭傳言指出，{{faction}}船塢近來夜間燈火通明，正加緊建造一艘新的{{shipClass}}，據稱距離下水已不遠。',
+    supplyTitle: '前線傳聞：{{base}}補給吃緊',
+    supplyBody:
+      '截獲的民間信件與漁民口信皆提及，{{faction}}駐守的{{base}}近期物資短缺、氣氛低迷，防務恐怕不如表面堅固。',
+    armyMoveTitle: '陸路風聲：{{faction}}部隊大舉開拔',
+    armyMoveBody:
+      '鐵路沿線居民私下相傳，{{faction}}近期頻繁調派地面師團向{{base}}方向集結，似有新一輪地面攻勢醞釀。',
+    opening: {
+      marco_polo_1937: {
+        title: '戰雲密布：歐亞邊境暗流湧動',
+        body: '各地領事館與港口酒館議論紛紛——華北與滿洲邊境摩擦不斷，歐洲列強也正暗中擴軍，一場席捲全球的大戰恐已迫在眉睫。',
+      },
+      tora_1941: {
+        title: '號外：四大洋全面陷入戰火',
+        body: '全球通訊社急電連發！太平洋、大西洋與地中海同時傳出砲聲，中立商船紛紛改道避險，各國海軍主力已全面離港。',
+      },
+      midway_1942: {
+        title: '戰局焦點：制海權決戰一觸即發',
+        body: '中立報社軍事評論員指出，太平洋與大西洋雙線戰事均逼近轉折點，接下來數月的海空大戰將決定整場大戰的勝負天平。',
+      },
+      iron_ocean_1943: {
+        title: '世界快訊：盟軍反攻浪潮醞釀中',
+        body: '來自里斯本與瑞士的外交耳語稱，各大戰區已進入殘酷的消耗與反攻階段，船塢產能與航線護航將成為勝負關鍵。',
+      },
+    },
+    gossip: {
+      shippingInsurance: {
+        title: '中立海運保險費率暴漲',
+        body: '倫敦與里斯本的航運經紀商私下抱怨，遠洋商船戰爭險保費已飆至歷史新高，許多船東寧可將貨輪滯留港內也不願冒險出海。',
+      },
+      blackMarketFuel: {
+        title: '中立港黑市重油價格翻倍',
+        body: '據聞數個中立港口的黑市柴油與重油價格一夜翻倍，有水手戲稱「現在一桶船用燃油比整箱威士忌還值錢」。',
+      },
+      wolfpackWhisper: {
+        title: '酒館流言：深海潛艇狼群出沒',
+        body: '剛靠岸的護航水手在港口酒吧壓低聲音說，近來深夜海面常聽見不明潛望鏡與魚雷尾流，沒人敢在甲板上點菸。',
+      },
+      neutralDiplomats: {
+        title: '外交沙龍耳語：列強密商新攻勢',
+        body: '中立國首都的外交晚宴上流傳著各種猜測，據稱交戰各國參謀部近期燈火通宵達旦，大型聯合作戰隨時可能打響。',
+      },
+      radioSilence: {
+        title: '短波頻段異常靜默',
+        body: '業餘無線電愛好者發現，原本熱鬧的海上商船與軍用短波頻段突然陷入詭異靜默——老水手都說這通常是大艦隊出擊的前兆。',
+      },
+      acePilotLegend: {
+        title: '王牌飛行員傳說在港口瘋傳',
+        body: '各地空軍基地與航母水兵間正流傳著幾位王牌飛行員的誇張戰績，真假難辨，但確實替枯燥的戰時值勤添了不少談資。',
+      },
+      docksideRationing: {
+        title: '戰時配給收緊，咖啡與橡膠成搶手貨',
+        body: '各地港口商店貼出新一輪配給公告，真正咖啡豆與橡膠輪胎幾乎絕跡，水兵回港最常被家人託付的伴手禮竟是肥皂與罐頭。',
+      },
+      monsoonTalk: {
+        title: '老船長警告：洋面氣候反常',
+        body: '經驗豐富的老商船船長對記者搖頭表示，今年洋面氣壓變化詭譎，隨時可能颳起突發暴風，航空母艦起降可得格外小心。',
+      },
     },
   },
 } as const;

@@ -80,6 +80,7 @@ import {
 } from './standingOrders';
 import { findSeaRoute, getDistance, getWrappedDeltaX, wrapX } from './pathfinding';
 import { stepAirBridgesDaily } from './airTransport';
+import { createWorldNewsItem, generatePeriodicRumor, pushRumor } from './rumors';
 
 function pushTelegram(
   list: TelegramMessage[],
@@ -218,6 +219,13 @@ export function advanceOneDay(prevState: GameState): GameState {
   }
 
   let telegrams = [...diplomacyTick.telegrams, ...prevState.telegrams].slice(0, 60);
+  let rumors = [...(prevState.rumors ?? [])];
+  for (const dTg of diplomacyTick.telegrams) {
+    rumors = pushRumor(
+      rumors,
+      createWorldNewsItem(nextDay, dateStr, dTg.title, dTg.body, 'WORLD')
+    );
+  }
   let speed = prevState.speed;
 
   const regiments: Record<string, Regiment> = {};
@@ -853,6 +861,7 @@ export function advanceOneDay(prevState: GameState): GameState {
     regiments,
     divisions,
     telegrams,
+    rumors,
   };
 
   nextState.landShipments = settleLand(nextState, (job, cut) => {
@@ -873,6 +882,15 @@ export function advanceOneDay(prevState: GameState): GameState {
         nextState = runStrategicAIForFaction(nextState, fac);
       }
     }
+  }
+
+  // 8b. Periodic wartime rumors & press whispers
+  const periodicRumor = generatePeriodicRumor(nextState, nextDay, dateStr);
+  if (periodicRumor) {
+    nextState = {
+      ...nextState,
+      rumors: pushRumor(nextState.rumors, periodicRumor),
+    };
   }
 
   // 9. Trigger Battle if detected
@@ -919,24 +937,40 @@ export function advanceOneDay(prevState: GameState): GameState {
       }
       const finalB = autoState.activeBattle!;
       nextState = applyBattleResult(autoState);
+      const worldBattleTitle = i18n.t('telegrams.worldBattleTitle', {
+        location: finalB.locationName,
+      });
+      const worldBattleBody = finalB.baseCaptured
+        ? i18n.t('telegrams.worldBattleCaptured', {
+            atk: finalB.attackerFaction,
+            def: finalB.defenderFaction,
+            location: finalB.locationName,
+          })
+        : i18n.t('telegrams.worldBattleDraw', {
+            atk: finalB.attackerFaction,
+            def: finalB.defenderFaction,
+          });
       nextState = {
         ...nextState,
         telegrams: pushTelegram(
           nextState.telegrams,
           nextDay,
           dateStr,
-          i18n.t('telegrams.worldBattleTitle', { location: finalB.locationName }),
-          finalB.baseCaptured
-            ? i18n.t('telegrams.worldBattleCaptured', {
-                atk: finalB.attackerFaction,
-                def: finalB.defenderFaction,
-                location: finalB.locationName,
-              })
-            : i18n.t('telegrams.worldBattleDraw', {
-                atk: finalB.attackerFaction,
-                def: finalB.defenderFaction,
-              }),
+          worldBattleTitle,
+          worldBattleBody,
           'BATTLE'
+        ),
+        rumors: pushRumor(
+          nextState.rumors,
+          createWorldNewsItem(
+            nextDay,
+            dateStr,
+            worldBattleTitle,
+            worldBattleBody,
+            'WORLD',
+            finalB.attackerFaction,
+            finalB.baseId ?? undefined
+          )
         ),
       };
     }

@@ -713,6 +713,20 @@ export interface TelegramMessage {
   read: boolean;
 }
 
+export type RumorCategory = 'RUMOR' | 'WORLD' | 'GOSSIP';
+
+export interface RumorItem {
+  id: string;
+  day: number;
+  dateStr: string;
+  title: string;
+  body: string;
+  source: string;
+  category: RumorCategory;
+  faction?: Faction;
+  baseId?: string;
+}
+
 export interface ScenarioDefinition {
   id: string;
   title: string;
@@ -767,6 +781,7 @@ export interface GameState {
   divisions: Record<string, ArmyDivision>;
   admirals: Record<string, Admiral>;
   telegrams: TelegramMessage[];
+  rumors?: RumorItem[];
   activeBattle: BattleState | null;
   selectedBaseId: string | null;
   selectedFleetId: string | null;

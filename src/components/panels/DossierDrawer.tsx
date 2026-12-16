@@ -15,10 +15,10 @@ import {
   Flame,
   MapPin,
   Navigation,
+  Newspaper,
   Package,
   Plane,
   Plus,
-  Radio,
   Shield,
   Ship,
   Swords,
@@ -1916,31 +1916,106 @@ const FleetPanel: React.FC = () => {
   );
 };
 
-/* ==================== TELEGRAM PANEL ==================== */
+/* ==================== WARTIME RUMORS & WORLD PRESS PANEL ==================== */
 const TelegramPanel: React.FC = () => {
   const { t } = useTranslation();
-  const telegrams = useGameStore((s) => s.telegrams);
+  const rumors = useGameStore((s) => s.rumors ?? []);
+  const selectBase = useGameStore((s) => s.selectBase);
+  const bases = useGameStore((s) => s.bases);
+  const [filter, setFilter] = useState<'ALL' | 'RUMOR' | 'WORLD' | 'GOSSIP'>('ALL');
+
+  const filtered = useMemo(
+    () => (filter === 'ALL' ? rumors : rumors.filter((r) => r.category === filter)),
+    [rumors, filter]
+  );
+
+  const badgeStyle = (cat: 'RUMOR' | 'WORLD' | 'GOSSIP') => {
+    if (cat === 'WORLD') return 'bg-[#102136] text-[#f3e6c8]';
+    if (cat === 'RUMOR') return 'bg-[#8c6d3f]/20 text-[#6e4f1d] border border-[#8c6d3f]/40';
+    return 'bg-[#5c4b37]/15 text-[#5c4b37] border border-[#5c4b37]/30';
+  };
 
   return (
-    <div className="space-y-2">
-      <div className="mb-2 flex items-center gap-1.5 font-bold text-[#102136]">
-        <Radio className="h-4 w-4 text-[#8c6d3f]" />
-        {t('panels.intel.latestTelegrams', { count: telegrams.length })}
+    <div className="space-y-3">
+      <div className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] px-3 py-2 text-[11px] leading-relaxed text-[#5c4b37]">
+        <div className="flex items-center gap-1.5 font-bold text-[#102136]">
+          <Newspaper className="h-3.5 w-3.5 text-[#8c6d3f]" />
+          {t('panels.headers.TELEGRAM')}
+        </div>
+        <p className="mt-0.5">{t('rumors.subtitle')}</p>
       </div>
-      <div className="space-y-2">
-        {telegrams.slice(0, 15).map((tg) => (
-          <div
-            key={tg.id}
-            className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-2.5"
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-[#102136]">{tg.title}</span>
-              <span className="font-mono text-[10px] text-[#6b5a42]">{tg.dateStr}</span>
-            </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-[#453a2c]">{tg.body}</p>
-          </div>
-        ))}
+
+      {/* Category Filter */}
+      <div className="flex flex-wrap gap-1.5">
+        {(['ALL', 'RUMOR', 'WORLD', 'GOSSIP'] as const).map((tab) => {
+          const active = filter === tab;
+          return (
+            <button
+              key={tab}
+              onClick={() => setFilter(tab)}
+              className={`rounded px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                active
+                  ? 'bg-[#102136] text-[#f3e6c8]'
+                  : 'border border-[#8c6d3f]/40 bg-[#fffaf0] text-[#453a2c] hover:bg-[#f2e6cc]'
+              }`}
+            >
+              {t(`rumors.tabs.${tab}`)}
+            </button>
+          );
+        })}
       </div>
+
+      {/* Rumors & Press Feed */}
+      {filtered.length === 0 ? (
+        <div className="rounded border border-dashed border-[#8c6d3f]/40 bg-[#fffaf0]/60 p-4 text-center text-xs text-[#6b5a42]">
+          {t('rumors.empty')}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {filtered.slice(0, 25).map((item) => {
+            const linkedBase = item.baseId ? bases[item.baseId] : null;
+            return (
+              <div
+                key={item.id}
+                className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-2.5 shadow-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${badgeStyle(
+                        item.category
+                      )}`}
+                    >
+                      {t(`rumors.categoryLabel.${item.category}`)}
+                    </span>
+                    <span className="text-[10px] font-medium text-[#7a6445]">
+                      {item.source}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[10px] text-[#6b5a42]">
+                    {item.dateStr}
+                  </span>
+                </div>
+                <div className="mt-1 font-bold text-[#102136]">{item.title}</div>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#453a2c]">
+                  {item.body}
+                </p>
+                {linkedBase && (
+                  <div className="mt-1.5 flex justify-end">
+                    <button
+                      onClick={() => selectBase(linkedBase.id)}
+                      className="inline-flex items-center gap-1 rounded border border-[#8c6d3f]/40 bg-[#faf3e3] px-2 py-0.5 text-[10px] font-semibold text-[#102136] hover:bg-[#efe0c0]"
+                    >
+                      <MapPin className="h-3 w-3 text-[#8c6d3f]" />
+                      {getBaseName(linkedBase)}
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

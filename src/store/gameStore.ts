@@ -34,6 +34,7 @@ import {
 } from '../i18n/helpers';
 import { WORLD_MAP_H, WORLD_MAP_W } from '../data/landmasses';
 import { createInitialGameState, formatGameDate } from '../data/scenarios';
+import { createInitialRumors, createWorldNewsItem, pushRumor } from '../engine/rumors';
 import { createShipFromBlueprint, getBlueprint } from '../data/ships';
 import { createRegiment, createRegimentFromTankBlueprint, REGIMENT_SPECS } from '../data/regiments';
 import { TECH_TREE } from '../data/tech';
@@ -315,6 +316,14 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     const dateStr = formatGameDate(state.startDate, state.dayCount);
     const playerName = getFactionName(state.playerFaction);
     const targetName = getFactionName(targetFaction);
+    const warTitle = i18n.t('telegrams.declareWarTitle', {
+      aggressor: playerName,
+      target: targetName,
+    });
+    const warBody = i18n.t('telegrams.declareWarBody', {
+      aggressor: playerName,
+      target: targetName,
+    });
     set({
       warPairs: res.warPairs,
       telegrams: [
@@ -322,19 +331,24 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
           id: `tg_war_${state.playerFaction}_${targetFaction}_${Date.now()}`,
           day: state.dayCount,
           dateStr,
-          title: i18n.t('telegrams.declareWarTitle', {
-            aggressor: playerName,
-            target: targetName,
-          }),
-          body: i18n.t('telegrams.declareWarBody', {
-            aggressor: playerName,
-            target: targetName,
-          }),
+          title: warTitle,
+          body: warBody,
           category: 'COUNCIL' as const,
           read: false,
         },
         ...state.telegrams,
       ].slice(0, 60),
+      rumors: pushRumor(
+        state.rumors,
+        createWorldNewsItem(
+          state.dayCount,
+          dateStr,
+          warTitle,
+          warBody,
+          'WORLD',
+          targetFaction
+        )
+      ),
     });
   },
 
@@ -2088,6 +2102,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         divisions: state.divisions,
         admirals: state.admirals,
         telegrams: state.telegrams,
+        rumors: state.rumors ?? [],
         activeBattle: state.activeBattle,
         selectedBaseId: state.selectedBaseId,
         selectedFleetId: state.selectedFleetId,
@@ -2115,6 +2130,10 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       parsed.regiments ??= {};
       parsed.divisions ??= {};
       parsed.airBridges ??= [];
+      parsed.rumors ??= createInitialRumors(
+        parsed,
+        formatGameDate(parsed.startDate, parsed.dayCount ?? 1)
+      );
       parsed.selectedDivisionId ??= null;
       if (parsed.factions) {
         for (const fState of Object.values(parsed.factions)) {

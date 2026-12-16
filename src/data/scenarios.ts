@@ -31,6 +31,7 @@ import { createShipFromBlueprint } from './ships';
 import { getDivisionStats } from '../engine/army';
 import { hydrateBaseEconomy, syncFactionResourceTotals } from '../engine/economy';
 import { createInitialLandLineStates } from '../engine/landTransport';
+import { createInitialRumors } from '../engine/rumors';
 
 export const SCENARIOS: ScenarioDefinition[] = [
   {
@@ -906,6 +907,18 @@ export function createInitialGameState(
         read: false,
       },
     ],
+    rumors: createInitialRumors(
+      {
+        scenarioId: scenario.id,
+        playerFaction,
+        warPairs: getInitialWarPairs(scenario.id),
+        bases,
+        fleets,
+        ships,
+        divisions,
+      },
+      dateStr
+    ),
     activeBattle: null,
     selectedBaseId:
       playerFaction === 'FRA' && isPreWar ? 'brest' : FACTION_META[playerFaction].hqBaseId,

@@ -5,7 +5,7 @@ import {
   FlaskConical,
   Handshake,
   MapPin,
-  Radio,
+  Newspaper,
   Shield,
   Swords,
 } from 'lucide-react';
@@ -20,15 +20,11 @@ export const LeftSidebar: React.FC = () => {
   const selectedBaseId = useGameStore((s) => s.selectedBaseId);
   const selectedFleetId = useGameStore((s) => s.selectedFleetId);
   const selectedDivisionId = useGameStore((s) => s.selectedDivisionId);
-  const telegrams = useGameStore((s) => s.telegrams);
-
-  const unreadCount = telegrams.filter((t) => !t.read).length;
 
   const navItems: Array<{
     id: GameState['activePanel'];
     label: string;
     icon: React.FC<{ className?: string }>;
-    badge?: number;
   }> = [
     { id: 'ARMY', label: t('hud.nav.ARMY'), icon: Swords },
     { id: 'BASE', label: t('hud.nav.BASE'), icon: MapPin },
@@ -36,7 +32,7 @@ export const LeftSidebar: React.FC = () => {
     { id: 'TECH', label: t('hud.nav.TECH'), icon: FlaskConical },
     { id: 'DIPLOMACY', label: t('hud.nav.DIPLOMACY'), icon: Handshake },
     { id: 'INTELLIGENCE', label: t('hud.nav.INTELLIGENCE'), icon: Eye },
-    { id: 'TELEGRAM', label: t('hud.nav.TELEGRAM'), icon: Radio, badge: unreadCount },
+    { id: 'TELEGRAM', label: t('hud.nav.TELEGRAM'), icon: Newspaper },
     { id: 'ADMIRAL', label: t('hud.nav.ADMIRAL'), icon: Shield },
   ];
 
@@ -82,11 +78,6 @@ export const LeftSidebar: React.FC = () => {
                   <Icon className="h-4 w-4" />
                   {item.label}
                 </span>
-                {item.badge ? (
-                  <span className="rounded-full bg-[#b82936] px-1.5 py-0.5 font-mono text-[10px] text-white">
-                    {item.badge}
-                  </span>
-                ) : null}
               </button>
             );
           })}
