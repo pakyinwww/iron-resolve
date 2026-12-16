@@ -398,6 +398,13 @@ export function resolveDivisionBattle(
 /**
  * Advances all army regiments & divisions by 1 day inside `advanceOneDay`.
  */
+export interface PendingLandBattleInfo {
+  divisionId: string;
+  targetBaseId: string;
+  originBaseId: string;
+  terrain: LandTerrain;
+}
+
 export function stepArmyDaily(params: {
   nextDay: number;
   dateStr: string;
@@ -409,6 +416,7 @@ export function stepArmyDaily(params: {
   regiments: Record<string, Regiment>;
   divisions: Record<string, ArmyDivision>;
   addTelegram: (title: string, body: string, category: TelegramMessage['category']) => void;
+  onPlayerLandBattle?: (info: PendingLandBattleInfo) => boolean;
 }): void {
   const {
     playerFaction,
@@ -419,6 +427,7 @@ export function stepArmyDaily(params: {
     regiments,
     divisions,
     addTelegram,
+    onPlayerLandBattle,
   } = params;
 
   // 1. Complete regiment construction
@@ -572,6 +581,28 @@ export function stepArmyDaily(params: {
         div.activeLineId = null;
 
         if (isHostile(nextBase.faction, div.faction, scenarioId, warPairs)) {
+          const hasDefenders = Object.values(divisions).some(
+            (d) =>
+              d.baseId === nextBase.id &&
+              isHostile(d.faction, div.faction, scenarioId, warPairs) &&
+              d.regimentIds.some((id) => regiments[id]?.status === 'ACTIVE')
+          );
+          if (
+            hasDefenders &&
+            onPlayerLandBattle &&
+            (div.faction === playerFaction || nextBase.faction === playerFaction)
+          ) {
+            const accepted = onPlayerLandBattle({
+              divisionId: div.id,
+              targetBaseId: nextBase.id,
+              originBaseId: div.originBaseId ?? nextBase.id,
+              terrain: line.terrain,
+            });
+            if (accepted) {
+              continue;
+            }
+          }
+
           const outcome = resolveDivisionBattle(
             div,
             nextBase,

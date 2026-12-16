@@ -706,6 +706,51 @@ function traceRoundedRect(
   ctx.closePath();
 }
 
+export function getBaseMarkerRadius(base: Base): number {
+  return base.isHQ ? 14 : base.portLevel >= 4 ? 10.5 : 8.5;
+}
+
+export function getDockedFleetBadgePos(base: Base, scale: number): { x: number; y: number } {
+  const radius = getBaseMarkerRadius(base);
+  return {
+    x: base.x + (radius + 10) * scale,
+    y: base.y + 2 * scale,
+  };
+}
+
+/**
+ * Draws a crisp mini vector anchor icon centered at (cx, cy) inside a docked-fleet badge.
+ */
+function drawMiniAnchorIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  ctx.save();
+  ctx.strokeStyle = '#fff8e7';
+  ctx.fillStyle = '#fff8e7';
+  ctx.lineWidth = 1.15;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // Top ring
+  ctx.beginPath();
+  ctx.arc(cx, cy - 3.3, 1.1, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Vertical shank
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 2.2);
+  ctx.lineTo(cx, cy + 3.4);
+  // Crossbar (stock)
+  ctx.moveTo(cx - 2.2, cy - 0.8);
+  ctx.lineTo(cx + 2.2, cy - 0.8);
+  ctx.stroke();
+
+  // Lower curved arms (flukes)
+  ctx.beginPath();
+  ctx.arc(cx, cy + 0.8, 3.1, 0.18 * Math.PI, 0.82 * Math.PI);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 /**
  * Draws all 32 strategic naval bases with differentiated HQ/port medallions and crisp label plates.
  */
@@ -722,7 +767,7 @@ export function drawBases(
     const isSelected = base.id === selectedBaseId;
     const isOpTarget = base.id === playerOpTarget;
     const color = FACTION_META[base.faction].color;
-    const radius = base.isHQ ? 14 : base.portLevel >= 4 ? 10.5 : 8.5;
+    const radius = getBaseMarkerRadius(base);
 
     ctx.save();
 
@@ -923,7 +968,8 @@ export function drawBases(
 }
 
 /**
- * Draws detailed warship fleet tokens with sea wakes, heading orientation, and count badges.
+ * Draws detailed warship fleet tokens for fleets at sea, and compact anchor badges
+ * attached to bases for fleets docked in port.
  */
 export function drawFleets(
   ctx: CanvasRenderingContext2D,
@@ -935,43 +981,53 @@ export function drawFleets(
   timeSec: number,
   scale = 1
 ): void {
-  const dockedOffsets: Record<string, number> = {};
+  const dockedByBase: Record<
+    string,
+    { count: number; faction: Faction; hasSelected: boolean }
+  > = {};
 
   for (const fleet of Object.values(fleets)) {
     if (fleet.shipIds.length === 0) continue;
 
-    let drawX = fleet.x;
-    let drawY = fleet.y;
-    const isDocked = Boolean(fleet.baseId);
-    if (fleet.baseId) {
-      const count = dockedOffsets[fleet.baseId] ?? 0;
-      dockedOffsets[fleet.baseId] = count + 1;
-      drawX += (20 + count * 18) * scale;
-      drawY -= 16 * scale;
+    if (fleet.baseId && bases[fleet.baseId]) {
+      const existing = dockedByBase[fleet.baseId];
+      const isSelected = fleet.id === selectedFleetId;
+      if (!existing) {
+        dockedByBase[fleet.baseId] = {
+          count: 1,
+          faction: fleet.faction,
+          hasSelected: isSelected,
+        };
+      } else {
+        existing.count += 1;
+        if (isSelected) existing.hasSelected = true;
+      }
+      continue;
     }
+
+    const drawX = fleet.x;
+    const drawY = fleet.y;
 
     // Determine heading angle when at sea and moving
     let heading = 0;
     let isMovingAtSea = false;
-    if (!isDocked) {
-      let tx: number | null = null;
-      let ty: number | null = null;
-      if (fleet.route.length > 0 && bases[fleet.route[0]]) {
-        tx = bases[fleet.route[0]].x;
-        ty = bases[fleet.route[0]].y;
-      } else if (fleet.targetX != null && fleet.targetY != null) {
-        tx = fleet.targetX;
-        ty = fleet.targetY;
-      }
-      if (tx != null && ty != null) {
-        let dx = tx - fleet.x;
-        if (dx > WORLD_MAP_W / 2) dx -= WORLD_MAP_W;
-        if (dx < -WORLD_MAP_W / 2) dx += WORLD_MAP_W;
-        const dy = ty - fleet.y;
-        if (Math.hypot(dx, dy) > 2) {
-          heading = Math.atan2(dy, dx);
-          isMovingAtSea = true;
-        }
+    let tx: number | null = null;
+    let ty: number | null = null;
+    if (fleet.route.length > 0 && bases[fleet.route[0]]) {
+      tx = bases[fleet.route[0]].x;
+      ty = bases[fleet.route[0]].y;
+    } else if (fleet.targetX != null && fleet.targetY != null) {
+      tx = fleet.targetX;
+      ty = fleet.targetY;
+    }
+    if (tx != null && ty != null) {
+      let dx = tx - fleet.x;
+      if (dx > WORLD_MAP_W / 2) dx -= WORLD_MAP_W;
+      if (dx < -WORLD_MAP_W / 2) dx += WORLD_MAP_W;
+      const dy = ty - fleet.y;
+      if (Math.hypot(dx, dy) > 2) {
+        heading = Math.atan2(dy, dx);
+        isMovingAtSea = true;
       }
     }
 
@@ -1059,6 +1115,56 @@ export function drawFleets(
       ctx.font = 'bold 9px "Noto Sans TC", sans-serif';
       ctx.fillText(supplyTag, 0, -14);
     }
+
+    ctx.restore();
+  }
+
+  // Draw compact docked-fleet indicator badges attached to bases
+  for (const [baseId, info] of Object.entries(dockedByBase)) {
+    const base = bases[baseId];
+    if (!base) continue;
+    const pos = getDockedFleetBadgePos(base, scale);
+
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    ctx.scale(scale, scale);
+
+    const w = 22;
+    const h = 13;
+
+    if (info.hasSelected) {
+      const pulse = 1 + Math.sin(timeSec * 4) * 0.08;
+      ctx.save();
+      ctx.strokeStyle = '#ffdf7e';
+      ctx.lineWidth = 1.8;
+      ctx.shadowColor = '#ffdf7e';
+      ctx.shadowBlur = 8;
+      traceRoundedRect(ctx, (-w / 2 - 2) * pulse, (-h / 2 - 2) * pulse, (w + 4) * pulse, (h + 4) * pulse, 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(4, 10, 18, 0.7)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 1;
+    ctx.fillStyle = FACTION_META[info.faction].badgeBg;
+    traceRoundedRect(ctx, -w / 2, -h / 2, w, h, 3.5);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = info.hasSelected ? '#ffdf7e' : '#f3d286';
+    ctx.lineWidth = info.hasSelected ? 1.5 : 1.15;
+    traceRoundedRect(ctx, -w / 2, -h / 2, w, h, 3.5);
+    ctx.stroke();
+
+    drawMiniAnchorIcon(ctx, -4.5, 0);
+
+    ctx.fillStyle = '#fff8e7';
+    ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(info.count), 5.2, 0.6);
 
     ctx.restore();
   }
@@ -1241,20 +1347,11 @@ export function drawTacticalRangeOverlay(
   }
 
   if (type === 'SHELL' || type === 'AIRSTRIKE' || type === 'BASE_AIRSTRIKE') {
-    const dockedOffsets: Record<string, number> = {};
     for (const other of Object.values(fleets)) {
-      if (other.shipIds.length === 0) continue;
-      let ox = other.x;
-      let oy = other.y;
-      if (other.baseId) {
-        const count = dockedOffsets[other.baseId] ?? 0;
-        dockedOffsets[other.baseId] = count + 1;
-        ox += (20 + count * 18) * scale;
-        oy -= 16 * scale;
-      }
+      if (other.shipIds.length === 0 || other.baseId) continue;
       if (!isHostile(origin.faction, other.faction, scenarioId, warPairs)) continue;
       if (getDistance(origin.x, origin.y, other.x, other.y) <= radiusPx) {
-        drawReticle(ox, oy, 16 * scale);
+        drawReticle(other.x, other.y, 16 * scale);
       }
     }
   }

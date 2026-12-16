@@ -110,4 +110,43 @@ describe('Milestone 4: Army Divisions, Regiments, Truck Standing Orders & Land C
     expect(next.regiments[regId].org).toBeLessThan(orgBefore);
     expect(next.regiments[regId].hp).toBeLessThan(hpBefore);
   });
+
+  it('opens an interactive OVERLAND battle screen when a player division attacks a defended hostile base', () => {
+    const initial = createInitialGameState('tora_1941', 'KMS');
+    // Move KMS 1st Panzer Division to Warsaw and keep Smolensk defended by USSR garrison
+    initial.divisions['kms_div1'].baseId = 'warsaw';
+    initial.divisions['kms_div1'].originBaseId = 'warsaw';
+    for (const rid of initial.divisions['kms_div1'].regimentIds) {
+      initial.regiments[rid].baseId = 'warsaw';
+    }
+    expect(initial.divisions['ussr_gar_smolensk']).toBeDefined();
+
+    useGameStore.setState(initial);
+    useGameStore.getState().dispatchDivision('kms_div1', 'smolensk');
+
+    let st: ReturnType<typeof createInitialGameState> = useGameStore.getState();
+    for (let i = 0; i < 10; i++) {
+      st = advanceOneDay(st);
+      if (st.activeBattle) break;
+    }
+
+    expect(st.activeBattle).not.toBeNull();
+    expect(st.activeBattle?.battleType).toBe('OVERLAND');
+    expect(st.activeBattle?.phase).toBe('LAND');
+    expect(st.activeBattle?.landBattle?.mode).toBe('OVERLAND');
+    expect(st.activeBattle?.attackerDivisionId).toBe('kms_div1');
+    expect(st.speed).toBe(0);
+
+    // Step through land combat rounds via gameStore and finish cleanly
+    useGameStore.setState(st);
+    let guard = 0;
+    while (useGameStore.getState().activeBattle?.phase === 'LAND' && guard < 6) {
+      useGameStore.getState().stepBattle(undefined, 'SHORE_BARRAGE');
+      guard += 1;
+    }
+    expect(useGameStore.getState().activeBattle?.phase).toBe('RESULT');
+    useGameStore.getState().finishBattle();
+    expect(useGameStore.getState().activeBattle).toBeNull();
+    expect(useGameStore.getState().divisions['kms_div1'].mission).toBe('IDLE');
+  });
 });

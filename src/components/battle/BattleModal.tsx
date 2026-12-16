@@ -21,11 +21,25 @@ export const BattleModal: React.FC = () => {
 
   const isOverland = battle.battleType === 'OVERLAND';
   const isShoreBombard = battle.battleType === 'SHORE_BOMBARD';
-  const willEnterLand = battle.phase === 'SURFACE' && canEnterLandPhase(state, battle);
+  const isAirstrike = battle.battleType === 'AIRSTRIKE';
+  const isShell = battle.battleType === 'SHELL';
+  const av = battle.airstrikeVisual ?? null;
+  const sv = battle.shellVisual ?? null;
+  const willEnterLand = battle.phase === 'SURFACE' && !isShell && canEnterLandPhase(state, battle);
   const showLandStep = isOverland || isShoreBombard || Boolean(battle.landBattle) || willEnterLand;
   const lb = battle.landBattle;
   const isInteractiveAmphib =
     battle.phase === 'LAND' && (lb?.mode === 'AMPHIBIOUS' || lb?.mode === 'SHORE_BOMBARD');
+
+  const headerTitle = isAirstrike
+    ? t('battle.headerTitleAirstrike', { location: battle.locationName })
+    : isShell
+    ? t('battle.headerTitleShell', { location: battle.locationName })
+    : isOverland
+    ? t('battle.headerTitleOverland', { location: battle.locationName })
+    : isShoreBombard
+    ? t('battle.headerTitleShoreBombard', { location: battle.locationName })
+    : t('battle.headerTitle', { location: battle.locationName });
 
   const stanceOptions: Array<{
     id: TacticalStance;
@@ -91,7 +105,17 @@ export const BattleModal: React.FC = () => {
     },
   ];
 
-  const phaseSteps = isShoreBombard
+  const phaseSteps = isAirstrike
+    ? ([
+        { id: 'AIR', label: t('battle.phases.AIRSTRIKE_RAID') },
+        { id: 'RESULT', label: t('battle.phases.RESULT') },
+      ] as const)
+    : isShell
+    ? ([
+        { id: 'SURFACE', label: t('battle.phases.SHELL_ACTION') },
+        { id: 'RESULT', label: t('battle.phases.RESULT') },
+      ] as const)
+    : isShoreBombard
     ? ([
         { id: 'LAND', label: t('battle.phases.SHORE_BOMBARD') },
         { id: 'RESULT', label: t('battle.phases.RESULT') },
@@ -125,7 +149,7 @@ export const BattleModal: React.FC = () => {
             <Crosshair className="h-5 w-5 text-[#f07b85]" />
             <div>
               <h2 className="text-base font-bold tracking-wider">
-                {t('battle.headerTitle', { location: battle.locationName })}
+                {headerTitle}
               </h2>
               <p className="text-[11px] text-[#b8c7d9]">
                 {t('battle.headerMeta', {
@@ -160,6 +184,49 @@ export const BattleModal: React.FC = () => {
         ) : (
           <div className="relative h-56 w-full shrink-0 border-b-2 border-[#8c6d3f] bg-[#0b1c2e]">
             <BattleStageCanvas battle={battle} />
+            {av && (
+              <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-wrap items-center justify-between gap-2 px-4 font-mono text-[11px] text-[#f6ebd4]">
+                <div className="rounded bg-[#102136]/85 px-2.5 py-1 shadow">
+                  <span className="font-bold text-[#f0c772]">
+                    {t('battle.airstrikeHud.sortie', {
+                      faction: battle.attackerFaction,
+                      f: av.fighters,
+                      db: av.diveBombers,
+                      tb: av.torpedoBombers,
+                    })}
+                  </span>
+                </div>
+                <div className="rounded bg-[#7f1c29]/85 px-2.5 py-1 font-bold shadow">
+                  {t('battle.airstrikeHud.raidTitle')}
+                </div>
+                <div className="rounded bg-[#102136]/85 px-2.5 py-1 shadow">
+                  <span className="font-bold text-[#9bd1ff]">
+                    {t('battle.airstrikeHud.damage', {
+                      dmg: av.totalDamage,
+                      lost: av.planesLost,
+                    })}
+                  </span>
+                </div>
+              </div>
+            )}
+            {sv && (
+              <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-wrap items-center justify-between gap-2 px-4 font-mono text-[11px] text-[#f6ebd4]">
+                <div className="rounded bg-[#102136]/85 px-2.5 py-1 shadow">
+                  <span className="font-bold text-[#f0c772]">{sv.sourceName}</span>
+                </div>
+                <div className="rounded bg-[#7f1c29]/85 px-2.5 py-1 font-bold shadow">
+                  {t('battle.shellHud.title')}
+                </div>
+                <div className="rounded bg-[#102136]/85 px-2.5 py-1 shadow">
+                  <span className="font-bold text-[#9bd1ff]">
+                    {t('battle.shellHud.damage', {
+                      dmg: sv.totalDamage,
+                      counter: sv.counterDamage,
+                    })}
+                  </span>
+                </div>
+              </div>
+            )}
             {lb && (battle.phase === 'LAND' || isOverland || battle.phase === 'RESULT') && (
               <div className="pointer-events-none absolute inset-x-0 top-2 flex items-center justify-between px-4 font-mono text-[11px] text-[#f6ebd4]">
                 <div className="rounded bg-[#102136]/80 px-2.5 py-1 shadow">
@@ -198,7 +265,7 @@ export const BattleModal: React.FC = () => {
           <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-3 lg:col-span-4">
             <div className="mb-2 flex items-center justify-between font-bold text-[#102136]">
               <span>{t('battle.attacker', { faction: battle.attackerFaction })}</span>
-              {!isOverland && (
+              {!isOverland && battle.attackerShips.length > 0 && (
                 <span className="font-mono text-[10px]">
                   {t('battle.aliveCount', {
                     alive: battle.attackerShips.filter((s) => !s.sunk).length,
@@ -207,6 +274,27 @@ export const BattleModal: React.FC = () => {
                 </span>
               )}
             </div>
+            {av && (
+              <div className="mb-2.5 rounded border border-[#8c2d38]/40 bg-[#fdf4f3] p-2">
+                <div className="flex items-center justify-between font-bold text-[#7f1c29]">
+                  <span className="flex items-center gap-1">
+                    <Plane className="h-3.5 w-3.5" />
+                    {av.sourceName}
+                  </span>
+                  <span className="font-mono text-[10px]">
+                    ✈ {av.fighters + av.diveBombers + av.torpedoBombers}
+                  </span>
+                </div>
+                {av.modelSummary && (
+                  <div className="mt-1 text-[10px] text-[#5e4d36]">
+                    {t('battle.airstrikeHud.models', { models: av.modelSummary })}
+                  </div>
+                )}
+                <div className="mt-1 font-mono text-[10px] text-[#7f1c29]">
+                  {t('battle.airstrikeHud.damage', { dmg: av.totalDamage, lost: av.planesLost })}
+                </div>
+              </div>
+            )}
             {lb && (
               <div className="mb-2.5 rounded border border-[#8c2d38]/40 bg-[#fdf4f3] p-2">
                 <div className="flex items-center justify-between font-bold text-[#7f1c29]">
@@ -295,7 +383,7 @@ export const BattleModal: React.FC = () => {
           <div className="rounded border border-[#8c6d3f]/40 bg-[#fffaf0] p-3 lg:col-span-4">
             <div className="mb-2 flex items-center justify-between font-bold text-[#102136]">
               <span>{t('battle.defender', { faction: battle.defenderFaction })}</span>
-              {!isOverland && (
+              {!isOverland && battle.defenderShips.length > 0 && (
                 <span className="font-mono text-[10px]">
                   {t('battle.aliveCount', {
                     alive: battle.defenderShips.filter((s) => !s.sunk).length,
@@ -304,6 +392,27 @@ export const BattleModal: React.FC = () => {
                 </span>
               )}
             </div>
+            {av && (
+              <div className="mb-2.5 space-y-1 rounded border border-[#1f6aa5]/40 bg-[#f2f7fc] p-2 text-[10px]">
+                <div className="font-bold text-[#102136]">{av.targetName}</div>
+                <div className="font-mono text-[#1f6aa5]">
+                  {t('battle.airstrikeHud.enemyCap', {
+                    faction: battle.defenderFaction,
+                    cap: av.enemyFighters,
+                    downed: av.enemyPlanesLost,
+                  })}
+                </div>
+                {av.targetKind === 'BASE' && (
+                  <div className="font-mono text-[#7f1c29]">
+                    {t('battle.airstrikeHud.baseImpact', {
+                      fuel: av.fuelBurned,
+                      ammo: av.ammoBurned,
+                      garrison: av.garrisonDamage,
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
             {lb && (
               <div className="mb-2.5 space-y-1.5 rounded border border-[#1f6aa5]/40 bg-[#f2f7fc] p-2">
                 <div>
@@ -340,7 +449,7 @@ export const BattleModal: React.FC = () => {
                 </div>
               </div>
             )}
-            {battle.defenderShips.length === 0 && !lb ? (
+            {battle.defenderShips.length === 0 && !lb && !av ? (
               <div className="rounded bg-[#efe4cc] p-3 text-center text-[11px] text-[#5e4d36]">
                 {t('battle.noDefendingFleet')}
                 {battle.garrisonDamageDealt > 0 && (
@@ -383,7 +492,7 @@ export const BattleModal: React.FC = () => {
 
         {/* Bottom Command Controls */}
         <div className="border-t border-[#8c6d3f]/50 bg-[#e8dcc0] px-5 py-3">
-          {battle.phase === 'AIR' && (
+          {battle.phase === 'AIR' && !isAirstrike && (
             <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {stanceOptions.map((opt) => {
                 const Icon = opt.icon;
@@ -456,7 +565,7 @@ export const BattleModal: React.FC = () => {
                 {t('battle.btnToAir')}
               </button>
             )}
-            {battle.phase === 'AIR' && (
+            {battle.phase === 'AIR' && !isAirstrike && (
               <button
                 onClick={() => stepBattle(selectedStance)}
                 className="crimson-btn rounded px-6 py-2 text-sm shadow"
@@ -464,6 +573,14 @@ export const BattleModal: React.FC = () => {
                 {t('battle.btnToSurface', {
                   stance: stanceOptions.find((o) => o.id === selectedStance)?.label ?? '',
                 })}
+              </button>
+            )}
+            {battle.phase === 'AIR' && isAirstrike && (
+              <button
+                onClick={() => stepBattle()}
+                className="brass-btn rounded px-6 py-2 text-sm shadow"
+              >
+                {t('battle.btnToResult')}
               </button>
             )}
             {battle.phase === 'SURFACE' && (
@@ -523,6 +640,288 @@ const BattleStageCanvas: React.FC<{ battle: BattleState }> = ({ battle }) => {
 
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+
+      // Dedicated Air Strike Stage (Carrier or Land-Based Air Corps Raid)
+      if (battle.battleType === 'AIRSTRIKE' && battle.airstrikeVisual) {
+        const av = battle.airstrikeVisual;
+        const atkColor = FACTION_META[battle.attackerFaction].color;
+        const defColor = FACTION_META[battle.defenderFaction].color;
+
+        // Sky backdrop
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.56);
+        if (battle.weather === 'SQUALL') {
+          skyGrad.addColorStop(0, '#1e2c3a');
+          skyGrad.addColorStop(1, '#4c6070');
+        } else if (battle.weather === 'CLOUDY') {
+          skyGrad.addColorStop(0, '#274463');
+          skyGrad.addColorStop(1, '#7c9cb5');
+        } else {
+          skyGrad.addColorStop(0, '#173759');
+          skyGrad.addColorStop(0.6, '#487ca8');
+          skyGrad.addColorStop(1, '#9abbd4');
+        }
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, h * 0.56);
+
+        // Ocean backdrop
+        const seaGrad = ctx.createLinearGradient(0, h * 0.56, 0, h);
+        seaGrad.addColorStop(0, '#12385c');
+        seaGrad.addColorStop(1, '#081b30');
+        ctx.fillStyle = seaGrad;
+        ctx.fillRect(0, h * 0.56, w, h * 0.44);
+
+        // Moving ocean swells
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 5; i++) {
+          const wy = h * 0.62 + i * 18;
+          const offset = (frame * (0.45 + i * 0.1)) % 64;
+          ctx.beginPath();
+          ctx.moveTo(0, wy);
+          for (let x = 0; x <= w; x += 64) {
+            ctx.lineTo(x + offset - 64, wy + Math.sin((x + frame) * 0.05) * 2);
+          }
+          ctx.stroke();
+        }
+
+        // Left: Launch source (Carrier silhouette or Airbase runway)
+        if (av.sourceKind === 'BASE') {
+          ctx.fillStyle = '#4e5d3b';
+          ctx.beginPath();
+          ctx.moveTo(0, h * 0.56);
+          ctx.lineTo(w * 0.22, h * 0.56);
+          ctx.quadraticCurveTo(w * 0.25, h * 0.78, w * 0.16, h);
+          ctx.lineTo(0, h);
+          ctx.closePath();
+          ctx.fill();
+          // Runway strip
+          ctx.fillStyle = '#33383d';
+          ctx.fillRect(16, h * 0.69, w * 0.16, 11);
+          ctx.strokeStyle = '#e8dcc0';
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(22, h * 0.745);
+          ctx.lineTo(16 + w * 0.15, h * 0.745);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          // Control tower
+          ctx.fillStyle = atkColor;
+          ctx.fillRect(28, h * 0.59, 14, 10);
+          ctx.fillStyle = '#e8dcc0';
+          ctx.fillRect(30, h * 0.55, 10, 4);
+        } else {
+          // Friendly aircraft carrier launching wave
+          const cx = w * 0.12;
+          const cy = h * 0.72;
+          ctx.fillStyle = atkColor;
+          ctx.beginPath();
+          ctx.moveTo(cx - 34, cy + 6);
+          ctx.lineTo(cx - 28, cy - 3);
+          ctx.lineTo(cx + 30, cy - 3);
+          ctx.lineTo(cx + 38, cy + 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#d6cdb8';
+          ctx.fillRect(cx - 26, cy - 8, 52, 5);
+          ctx.fillRect(cx + 8, cy - 16, 8, 8);
+        }
+
+        // Right: Target (Hostile Base or Hostile Fleet)
+        if (av.targetKind === 'BASE') {
+          // Island / coastal base with airfield, fuel tanks & AA batteries
+          ctx.fillStyle = '#5d6342';
+          ctx.beginPath();
+          ctx.moveTo(w * 0.62, h * 0.56);
+          ctx.lineTo(w, h * 0.56);
+          ctx.lineTo(w, h);
+          ctx.lineTo(w * 0.56, h);
+          ctx.quadraticCurveTo(w * 0.64, h * 0.76, w * 0.62, h * 0.56);
+          ctx.closePath();
+          ctx.fill();
+
+          // Enemy runway
+          ctx.fillStyle = '#2d3238';
+          ctx.fillRect(w * 0.68, h * 0.66, w * 0.24, 12);
+          // Fuel tanks & hangars
+          for (let i = 0; i < 3; i++) {
+            const tx = w * 0.7 + i * 38;
+            const ty = h * 0.78 + (i % 2) * 10;
+            ctx.fillStyle = '#8b8378';
+            ctx.fillRect(tx, ty, 20, 12);
+            ctx.fillStyle = defColor;
+            ctx.fillRect(tx + 2, ty - 4, 16, 4);
+            // Fire & rising smoke from bombed depots
+            const puffY = ty - 8 - ((frame * 0.8 + i * 21) % 34);
+            ctx.fillStyle = 'rgba(30, 30, 30, 0.55)';
+            ctx.beginPath();
+            ctx.arc(tx + 10, puffY, 7 + ((frame + i * 9) % 7), 0, Math.PI * 2);
+            ctx.fill();
+            if ((frame + i * 11) % 18 < 10) {
+              ctx.fillStyle = 'rgba(255, 130, 40, 0.8)';
+              ctx.beginPath();
+              ctx.arc(tx + 10, ty + 2, 6 + ((frame + i * 3) % 5), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        } else {
+          // Hostile fleet silhouettes under air attack
+          const defCount = Math.max(1, Math.min(5, battle.defenderShips.length));
+          for (let i = 0; i < defCount; i++) {
+            const s = battle.defenderShips[i];
+            const sx = w * 0.64 + i * 48;
+            const sy = h * 0.67 + (i % 2) * 24;
+            ctx.save();
+            ctx.translate(sx, sy);
+            if (s?.sunk) {
+              ctx.rotate(-0.35);
+              ctx.globalAlpha = 0.45;
+            }
+            ctx.fillStyle = s?.sunk ? '#3a3a3a' : defColor;
+            ctx.beginPath();
+            ctx.moveTo(-22, 5);
+            ctx.lineTo(-18, -3);
+            ctx.lineTo(16, -3);
+            ctx.lineTo(24, 5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = s?.sunk ? '#262626' : '#d6cdb8';
+            ctx.fillRect(-8, -11, 16, 8);
+            ctx.fillRect(-2, -17, 4, 6);
+            if (!s || s.hp < s.maxHp * 0.85 || s.sunk) {
+              const puffY = -14 - ((frame + i * 17) % 28);
+              ctx.fillStyle = s?.sunk ? 'rgba(220,70,35,0.75)' : 'rgba(40,40,40,0.5)';
+              ctx.beginPath();
+              ctx.arc(0, puffY, 6 + ((frame + i * 5) % 6), 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.restore();
+          }
+        }
+
+        // AA tracers rising from target area
+        ctx.strokeStyle = 'rgba(255, 224, 110, 0.55)';
+        ctx.lineWidth = 1.4;
+        for (let i = 0; i < 4; i++) {
+          const phaseT = ((frame * 0.04 + i * 0.25) % 1);
+          const ox = w * 0.68 + i * 44;
+          const oy = h * 0.7;
+          const tx = ox - 70 - i * 15;
+          const ty = h * 0.18 + (i % 2) * 26;
+          const curX = ox + (tx - ox) * phaseT;
+          const curY = oy + (ty - oy) * phaseT;
+          ctx.beginPath();
+          ctx.moveTo(curX, curY);
+          ctx.lineTo(curX + (ox - tx) * 0.14, curY + (oy - ty) * 0.14);
+          ctx.stroke();
+        }
+
+        // AA Flak puffs in the sky
+        for (let i = 0; i < 6; i++) {
+          const fx = w * 0.48 + ((i * 89 + Math.floor(frame / 16) * 53) % (w * 0.38));
+          const fy = 26 + ((i * 23) % 68);
+          const puffR = 4 + ((frame + i * 7) % 9);
+          ctx.fillStyle = puffR < 7 ? 'rgba(255, 190, 75, 0.7)' : 'rgba(45, 45, 45, 0.55)';
+          ctx.beginPath();
+          ctx.arc(fx, fy, puffR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Escort Fighters & Enemy CAP dogfighting high
+        const fighterCount = Math.min(4, Math.max(1, Math.ceil(av.fighters / 10)));
+        for (let i = 0; i < fighterCount; i++) {
+          const prog = ((frame * 2.8 + i * 130) % (w * 0.78)) / (w * 0.78);
+          const fx = w * 0.12 + prog * (w * 0.74);
+          const fy = 28 + (i % 3) * 14 + Math.sin(frame * 0.12 + i) * 6;
+          ctx.fillStyle = '#f6ebd4';
+          ctx.beginPath();
+          ctx.moveTo(fx + 7, fy);
+          ctx.lineTo(fx - 6, fy - 3);
+          ctx.lineTo(fx - 6, fy + 3);
+          ctx.closePath();
+          ctx.fill();
+        }
+        if (av.enemyFighters > 0) {
+          const capCount = Math.min(3, Math.max(1, Math.ceil(av.enemyFighters / 12)));
+          for (let i = 0; i < capCount; i++) {
+            const prog = ((frame * 2.4 + i * 140) % (w * 0.55)) / (w * 0.55);
+            const ex = w * 0.88 - prog * (w * 0.52);
+            const ey = 34 + i * 15 + Math.cos(frame * 0.11 + i) * 7;
+            ctx.fillStyle = defColor;
+            ctx.beginPath();
+            ctx.moveTo(ex - 7, ey);
+            ctx.lineTo(ex + 6, ey - 3);
+            ctx.lineTo(ex + 6, ey + 3);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+
+        // Dive Bombers swooping down & dropping bombs
+        if (av.diveBombers > 0) {
+          const dbCount = Math.min(4, Math.max(1, Math.ceil(av.diveBombers / 10)));
+          for (let i = 0; i < dbCount; i++) {
+            const p = ((frame * 0.014 + i * 0.26) % 1);
+            const bx = w * 0.2 + p * (w * 0.62);
+            const diveArc = p < 0.55 ? 48 + i * 10 : 48 + i * 10 + Math.sin(((p - 0.55) / 0.45) * Math.PI) * 74;
+            ctx.fillStyle = '#ffd27a';
+            ctx.beginPath();
+            ctx.moveTo(bx + 8, diveArc + (p > 0.55 && p < 0.78 ? 4 : 0));
+            ctx.lineTo(bx - 6, diveArc - 4);
+            ctx.lineTo(bx - 6, diveArc + 3);
+            ctx.closePath();
+            ctx.fill();
+
+            // Bomb explosion near bottom of dive
+            if (p > 0.72 && p < 0.88) {
+              const exR = (p - 0.72) * 110;
+              ctx.fillStyle = 'rgba(255, 140, 45, 0.78)';
+              ctx.beginPath();
+              ctx.arc(w * 0.72 + (i % 2) * 34, h * 0.7 + (i % 3) * 8, exR, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
+        // Torpedo Bombers skimming low over waves + white torpedo wakes
+        if (av.torpedoBombers > 0) {
+          const tbCount = Math.min(3, Math.max(1, Math.ceil(av.torpedoBombers / 12)));
+          for (let i = 0; i < tbCount; i++) {
+            const p = ((frame * 0.012 + i * 0.33) % 1);
+            const tx = w * 0.16 + p * (w * 0.58);
+            const ty = h * 0.52 + i * 9;
+            ctx.fillStyle = '#e8f1ff';
+            ctx.beginPath();
+            ctx.moveTo(tx + 9, ty);
+            ctx.lineTo(tx - 7, ty - 3);
+            ctx.lineTo(tx - 7, ty + 3);
+            ctx.closePath();
+            ctx.fill();
+
+            // Torpedo wake running toward target ships
+            if (p > 0.45) {
+              const wakeProg = (p - 0.45) / 0.55;
+              const wxStart = w * 0.44 + i * 14;
+              const wxEnd = wxStart + wakeProg * (w * 0.28);
+              const wy = h * 0.72 + i * 12;
+              ctx.strokeStyle = 'rgba(170, 235, 255, 0.7)';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.moveTo(wxStart, wy);
+              ctx.lineTo(wxEnd, wy);
+              ctx.stroke();
+              if (wakeProg > 0.85) {
+                ctx.fillStyle = 'rgba(255, 210, 120, 0.85)';
+                ctx.beginPath();
+                ctx.arc(wxEnd, wy - 4, (wakeProg - 0.85) * 95, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        }
+
+        rafId = requestAnimationFrame(render);
+        return;
+      }
 
       // Ground Combat Stage (Amphibious Beachhead or Overland Front)
       if (
@@ -836,18 +1235,39 @@ const BattleStageCanvas: React.FC<{ battle: BattleState }> = ({ battle }) => {
           ctx.arc(fx, fy, 4 + (frame % 8), 0, Math.PI * 2);
           ctx.fill();
         }
-      } else if (battle.phase === 'SURFACE') {
-        // Artillery shell arcs & torpedo wakes
-        const t = (frame % 50) / 50;
-        const sx = 140 + (w - 280) * t;
-        const sy = h * 0.62 - Math.sin(t * Math.PI) * 85;
-        ctx.fillStyle = '#ffcf56';
-        ctx.beginPath();
-        ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
-        ctx.fill();
+      } else if (battle.phase === 'SURFACE' || battle.battleType === 'SHELL') {
+        // Multi-salvo artillery shell arcs, muzzle flashes & impact splashes
+        for (let s = 0; s < 3; s++) {
+          const t = ((frame + s * 17) % 48) / 48;
+          const sx = 130 + s * 28 + (w - 280) * t;
+          const sy = h * 0.62 + (s % 2) * 14 - Math.sin(t * Math.PI) * (75 + s * 14);
+          ctx.fillStyle = '#ffcf56';
+          ctx.beginPath();
+          ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
+          ctx.fill();
 
-        const sx2 = w - 140 - (w - 280) * ((t + 0.5) % 1);
-        const sy2 = h * 0.65 - Math.sin(((t + 0.5) % 1) * Math.PI) * 75;
+          // Muzzle flash on left firing ships
+          if (t < 0.14) {
+            ctx.fillStyle = 'rgba(255, 225, 130, 0.85)';
+            ctx.beginPath();
+            ctx.arc(130 + s * 28, h * 0.6 + (s % 2) * 14, 9 * (1 - t / 0.14), 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // Impact explosion / water splash on right target ships
+          if (t > 0.88) {
+            const burst = (t - 0.88) * 115;
+            ctx.fillStyle = s === 1 ? 'rgba(210, 238, 255, 0.78)' : 'rgba(255, 125, 45, 0.82)';
+            ctx.beginPath();
+            ctx.arc(w - 150 + s * 22, h * 0.63 + (s % 2) * 12, burst, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Return fire shell arc from defender
+        const tDef = ((frame + 24) % 50) / 50;
+        const sx2 = w - 140 - (w - 280) * tDef;
+        const sy2 = h * 0.65 - Math.sin(tDef * Math.PI) * 75;
         ctx.fillStyle = '#ff7b54';
         ctx.beginPath();
         ctx.arc(sx2, sy2, 3.5, 0, Math.PI * 2);
@@ -855,11 +1275,12 @@ const BattleStageCanvas: React.FC<{ battle: BattleState }> = ({ battle }) => {
 
         // Torpedo wake line in water
         if (battle.isNight) {
+          const tNight = (frame % 50) / 50;
           ctx.strokeStyle = 'rgba(130, 230, 255, 0.55)';
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(160, h * 0.78);
-          ctx.lineTo(160 + t * (w - 320), h * 0.78);
+          ctx.lineTo(160 + tNight * (w - 320), h * 0.78);
           ctx.stroke();
         }
       }

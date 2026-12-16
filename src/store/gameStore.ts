@@ -620,6 +620,8 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       if (!outcome) return false;
       set({
         ...outcome.nextState,
+        speed: outcome.battle ? 0 : outcome.nextState.speed,
+        activeBattle: outcome.battle ?? outcome.nextState.activeBattle,
         tacticalTargeting: null,
         lastStrikeEffect: outcome.effect,
       });
@@ -656,6 +658,8 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
 
     set({
       ...outcome.nextState,
+      speed: outcome.battle ? 0 : outcome.nextState.speed,
+      activeBattle: outcome.battle ?? outcome.nextState.activeBattle,
       tacticalTargeting: null,
       lastStrikeEffect: outcome.effect,
     });

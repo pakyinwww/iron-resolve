@@ -409,6 +409,99 @@ function dealDamageToTargets(
   return hits;
 }
 
+export function initiateOverlandBattle(
+  state: GameState,
+  divisionId: string,
+  targetBaseId: string,
+  originBaseId: string
+): BattleState {
+  const div = state.divisions[divisionId];
+  const targetBase = state.bases[targetBaseId];
+  const originBase = state.bases[originBaseId];
+
+  const attackerFaction = div.faction;
+  const defenderFaction = targetBase.faction;
+
+  let attackerTroops = 0;
+  for (const rid of div.regimentIds) {
+    const r = state.regiments[rid];
+    if (r && r.status === 'ACTIVE' && r.hp > 0) attackerTroops += r.hp;
+  }
+  attackerTroops = Math.max(40, attackerTroops);
+
+  const defDivisionHp = getBaseDivisionDefenseHp(state, targetBase.id);
+  const defenderTroops = Math.max(40, defDivisionHp);
+  const maxFortHp = Math.max(80, targetBase.fortLevel * 100);
+  const airSupportPower =
+    originBase && originBase.faction === attackerFaction ? originBase.landBombers : 0;
+
+  const weather: BattleState['weather'] =
+    state.weatherGlobal === 'TYPHOON'
+      ? 'SQUALL'
+      : state.weatherGlobal === 'MONSOON'
+        ? 'CLOUDY'
+        : 'CLEAR';
+
+  const fromName = originBase ? getBaseName(originBase) : originBaseId;
+  const toName = getBaseName(targetBase);
+
+  return {
+    id: `overland_${state.dayCount}_${divisionId}_${Date.now()}`,
+    battleType: 'OVERLAND',
+    locationName: i18n.t('battle.locationOverland', { from: fromName, to: toName }),
+    locationX: targetBase.x,
+    locationY: targetBase.y,
+    baseId: targetBase.id,
+    attackerBaseId: originBaseId,
+    attackerDivisionId: divisionId,
+    attackerFaction,
+    defenderFaction,
+    attackerFleetId: null,
+    defenderFleetId: null,
+    phase: 'LAND',
+    stance: 'ALL_OUT',
+    isNight: false,
+    weather,
+    reconWinner: attackerFaction,
+    attackerReconScore: 55,
+    defenderReconScore: 45,
+    attackerShips: [],
+    defenderShips: [],
+    baseDamageDealt: 0,
+    garrisonDamageDealt: 0,
+    baseCaptured: false,
+    landBattle: {
+      mode: 'OVERLAND',
+      round: 1,
+      maxRounds: 4,
+      attackerTroops,
+      attackerMaxTroops: attackerTroops,
+      defenderTroops,
+      defenderMaxTroops: defenderTroops,
+      fortHp: maxFortHp,
+      maxFortHp,
+      navalSupportPower: 0,
+      airSupportPower,
+      lastTactic: null,
+      outcome: 'ONGOING',
+    },
+    logs: [
+      {
+        phase: 'LAND',
+        text: i18n.t('battle.logs.overlandStart', {
+          from: fromName,
+          atkTroops: attackerTroops,
+          to: toName,
+          defTroops: defenderTroops,
+          weather: getWeatherLabel(weather),
+        }),
+        highlight: attackerFaction,
+      },
+    ],
+    animationSeed: state.dayCount * 137 + Math.round(targetBase.x),
+  };
+}
+
 export function advanceBattlePhase(
   state: GameState,
   chosenStance?: TacticalStance,
@@ -416,6 +509,14 @@ export function advanceBattlePhase(
 ): BattleState {
   const battle = state.activeBattle;
   if (!battle) throw new Error('No active battle');
+
+  // Already-applied tactical strikes (AIRSTRIKE / SHELL) simply transition to RESULT
+  if (battle.alreadyApplied) {
+    return {
+      ...battle,
+      phase: 'RESULT',
+    };
+  }
 
   // Deep clone battle state
   const next: BattleState = {
@@ -1068,6 +1169,22 @@ export function applyBattleResult(state: GameState): GameState {
   const battle = state.activeBattle;
   if (!battle) return state;
 
+  // Already-applied tactical strikes (AIRSTRIKE / SHELL) already updated state when executed
+  if (battle.alreadyApplied) {
+    const factions = { ...state.factions };
+    for (const fac of ALL_FACTIONS) {
+      const vp = Object.values(state.bases)
+        .filter((b) => b.faction === fac)
+        .reduce((acc, b) => acc + b.strategicValue, 0);
+      factions[fac] = { ...factions[fac], victoryPoints: vp };
+    }
+    return {
+      ...state,
+      factions,
+      activeBattle: null,
+    };
+  }
+
   const ships = { ...state.ships };
   const fleets = { ...state.fleets };
   const bases = { ...state.bases };
@@ -1250,6 +1367,46 @@ export function applyBattleResult(state: GameState): GameState {
         divisions[divId] = { ...d, embarkedFleetId: null, baseId: null };
       }
       fleets[atkFleetAfter.id] = { ...atkFleetAfter, embarkedDivisionIds: [] };
+    }
+
+    // Handle attacking Army Division in OVERLAND / AIRBORNE battles
+    const atkDivId = battle.attackerDivisionId;
+    if (battle.battleType === 'OVERLAND' && atkDivId && divisions[atkDivId] && lb) {
+      const div = { ...divisions[atkDivId] };
+      const lossRatio =
+        lb.attackerMaxTroops > 0
+          ? Math.max(0, Math.min(1, (lb.attackerMaxTroops - lb.attackerTroops) / lb.attackerMaxTroops))
+          : 0;
+      for (const rid of div.regimentIds) {
+        const r = regiments[rid];
+        if (!r || r.status !== 'ACTIVE') continue;
+        const nextHp = Math.max(0, Math.round(r.hp * (1 - lossRatio)));
+        regiments[rid] = {
+          ...r,
+          hp: nextHp,
+          org: Math.max(0, Math.round(r.org * (1 - lossRatio * 0.75))),
+          status: nextHp <= 0 ? 'DESTROYED' : 'ACTIVE',
+        };
+      }
+      div.fuel = Math.max(0, div.fuel - 35);
+      div.ammo = Math.max(0, div.ammo - 50);
+
+      const fallbackBaseId = battle.attackerBaseId ?? div.originBaseId ?? div.baseId;
+      const destBaseId = battle.baseCaptured ? b.id : fallbackBaseId;
+      div.baseId = destBaseId;
+      div.originBaseId = destBaseId ?? div.originBaseId;
+      div.targetBaseId = null;
+      div.activeLineId = null;
+      div.route = [];
+      div.mission = 'IDLE';
+      if (destBaseId) {
+        for (const rid of div.regimentIds) {
+          if (regiments[rid] && regiments[rid].status === 'ACTIVE') {
+            regiments[rid] = { ...regiments[rid], baseId: destBaseId };
+          }
+        }
+      }
+      divisions[atkDivId] = div;
     }
 
     const canCapture =

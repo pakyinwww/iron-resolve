@@ -254,6 +254,46 @@ function applyBaseGarrisonDamage(
 export interface TacticalStrikeOutcome {
   nextState: GameState;
   effect: StrikeVisualEffect;
+  battle?: BattleState;
+}
+
+function mapWeatherToBattle(weatherGlobal: GameState['weatherGlobal']): BattleState['weather'] {
+  return weatherGlobal === 'TYPHOON'
+    ? 'SQUALL'
+    : weatherGlobal === 'MONSOON'
+      ? 'CLOUDY'
+      : 'CLEAR';
+}
+
+function buildPostStrikeSnapshots(
+  shipIds: string[],
+  beforeShips: Record<string, Ship>,
+  afterShips: Record<string, Ship>
+): BattleShipSnapshot[] {
+  const out: BattleShipSnapshot[] = [];
+  for (const sid of shipIds) {
+    const before = beforeShips[sid];
+    if (!before || before.status !== 'ACTIVE' || before.hp <= 0) continue;
+    const after = afterShips[sid] ?? before;
+    const planesBefore =
+      before.airWing.fighters + before.airWing.diveBombers + before.airWing.torpedoBombers;
+    const planesAfter =
+      after.airWing.fighters + after.airWing.diveBombers + after.airWing.torpedoBombers;
+    const sunk = after.status === 'SUNK' || after.hp <= 0;
+    out.push({
+      shipId: before.id,
+      name: before.name,
+      shipClass: before.shipClass,
+      hp: sunk ? 0 : after.hp,
+      maxHp: before.maxHp,
+      hpBefore: before.hp,
+      planesBefore,
+      planesAfter: sunk ? 0 : planesAfter,
+      sunk,
+      damageDealt: 0,
+    });
+  }
+  return out;
 }
 
 /**
@@ -320,6 +360,12 @@ export function executeDirectBombardment(
   let label = '';
   let toX = fleet.x;
   let toY = fleet.y;
+  let totalDmg = 0;
+  let counterDmg = 0;
+  let garrisonDmgDealt = 0;
+  let baseDmgDealt = 0;
+  const sunkNames: string[] = [];
+  let targetLabelName = '';
 
   if (targetKind === 'BASE' && targetBase) {
     toX = targetBase.x;
@@ -327,6 +373,8 @@ export function executeDirectBombardment(
     const baseCopy: Base = { ...targetBase };
     const variance = 0.85 + rng() * 0.3;
     const bombardDmg = Math.max(15, Math.round(totalPower * 0.42 * variance));
+    totalDmg = bombardDmg;
+    baseDmgDealt = bombardDmg;
 
     // Damage fuel/ammo depots, parked aircraft, and garrison divisions
     const fuelBurn = Math.min(baseCopy.fuel, Math.round(bombardDmg * 2.4));
@@ -356,11 +404,11 @@ export function executeDirectBombardment(
     }
 
     const garrisonRes = applyBaseGarrisonDamage(state, baseCopy.id, baseCopy.faction, Math.round(bombardDmg * 0.45));
+    garrisonDmgDealt = garrisonRes.actualDmg;
     regiments = garrisonRes.regiments;
     bases[baseCopy.id] = baseCopy;
 
     // Coastal battery return fire
-    let counterDmg = 0;
     const shoreFire = baseCopy.fortLevel * 28;
     if (shoreFire > 0 && firingShips.length > 0) {
       const hits = Math.min(firingShips.length, Math.max(1, Math.ceil(baseCopy.fortLevel / 2)));
@@ -374,6 +422,7 @@ export function executeDirectBombardment(
     }
 
     const baseName = getBaseName(baseCopy);
+    targetLabelName = baseName;
     title = i18n.t('tactical.telegrams.bombardBaseTitle', { fleet: fleetName, base: baseName });
     body = i18n.t('tactical.telegrams.bombardBaseBody', {
       fleet: fleetName,
@@ -396,8 +445,6 @@ export function executeDirectBombardment(
 
     const salvoCount = Math.min(defShips.length, Math.max(1, Math.ceil(firingShips.length * 0.75)));
     const powerPerSalvo = totalPower / salvoCount;
-    let totalDmg = 0;
-    const sunkNames: string[] = [];
 
     for (let i = 0; i < salvoCount; i++) {
       const alive = defShips.filter((s) => s.hp > 0 && s.status === 'ACTIVE');
@@ -420,7 +467,6 @@ export function executeDirectBombardment(
     );
 
     // Light counter-fire from surviving enemy ships
-    let counterDmg = 0;
     const survivingDef = defShips.filter((s) => s.status === 'ACTIVE' && s.hp > 0 && s.ammo >= 10);
     if (survivingDef.length > 0) {
       const defPower = survivingDef.reduce((acc, s) => acc + s.firepower * 0.45, 0);
@@ -435,6 +481,7 @@ export function executeDirectBombardment(
     }
 
     const defFleetName = getFleetName(targetFleet);
+    targetLabelName = defFleetName;
     const sunkNote =
       sunkNames.length > 0
         ? i18n.t('tactical.telegrams.sunkNote', { ships: sunkNames.join('、') })
@@ -460,6 +507,55 @@ export function executeDirectBombardment(
     read: false,
   };
 
+  const shellBattle: BattleState = {
+    id: `shell_${state.dayCount}_${Date.now()}`,
+    battleType: 'SHELL',
+    locationName: targetLabelName || i18n.t('battle.locationOpenSea'),
+    locationX: toX,
+    locationY: toY,
+    baseId: targetBase ? targetBase.id : null,
+    attackerFaction: fleet.faction,
+    defenderFaction: targetBase ? targetBase.faction : targetFleet!.faction,
+    attackerFleetId: fleet.id,
+    defenderFleetId: targetFleet ? targetFleet.id : null,
+    phase: 'SURFACE',
+    stance: 'ALL_OUT',
+    isNight: false,
+    weather: mapWeatherToBattle(state.weatherGlobal),
+    reconWinner: fleet.faction,
+    attackerReconScore: 60,
+    defenderReconScore: 40,
+    attackerShips: buildPostStrikeSnapshots(fleet.shipIds, state.ships, ships),
+    defenderShips: targetFleet
+      ? buildPostStrikeSnapshots(targetFleet.shipIds, state.ships, ships)
+      : [],
+    baseDamageDealt: baseDmgDealt,
+    garrisonDamageDealt: garrisonDmgDealt,
+    baseCaptured: false,
+    landBattle: null,
+    shellVisual: {
+      sourceName: fleetName,
+      targetName: targetLabelName,
+      totalDamage: totalDmg,
+      counterDamage: counterDmg,
+      sunkNames,
+    },
+    alreadyApplied: true,
+    logs: [
+      {
+        phase: 'SURFACE',
+        text: title,
+        highlight: fleet.faction,
+      },
+      {
+        phase: 'SURFACE',
+        text: body,
+        highlight: sunkNames.length > 0 ? 'CRITICAL' : 'NEUTRAL',
+      },
+    ],
+    animationSeed: state.dayCount * 151 + Math.round(toX),
+  };
+
   return {
     nextState: {
       ...state,
@@ -479,6 +575,7 @@ export function executeDirectBombardment(
       label,
       timestamp: Date.now(),
     },
+    battle: shellBattle,
   };
 }
 
@@ -771,6 +868,15 @@ export function executeDirectAirstrike(
   let title = '';
   let body = '';
   let label = '';
+  let targetLabelName = '';
+  let enemyFighters = 0;
+  let planesLostTotal = 0;
+  let enemyPlanesLostTotal = 0;
+  let totalDamageDealt = 0;
+  let garrisonDamageDealt = 0;
+  let fuelBurnedTotal = 0;
+  let ammoBurnedTotal = 0;
+  const sunkShipNames: string[] = [];
 
   if (targetKind === 'BASE' && targetBase) {
     const defFacState = state.factions[targetBase.faction];
@@ -781,6 +887,7 @@ export function executeDirectAirstrike(
       defFacState?.activeCustomAircraftIds
     );
     const defFighters = baseCopy.landFighters;
+    enemyFighters = defFighters;
     const defAa = baseCopy.fortLevel * 30 + baseCopy.airfieldLevel * 12;
 
     const capReduction = Math.min(
@@ -793,9 +900,11 @@ export function executeDirectAirstrike(
     // Attacker plane losses
     const lossRatio = Math.min(0.38, 0.06 + capReduction * 0.32 + aaReduction * 0.22);
     const planesLost = deductSortieLosses(lossRatio);
+    planesLostTotal = planesLost;
 
     // Defender base damage
     const airDmg = Math.max(15, Math.round(effectivePower * 0.52 * (0.85 + rng() * 0.3)));
+    totalDamageDealt = airDmg;
     const defFightersLost = Math.min(
       baseCopy.landFighters,
       Math.round((escortFighters * 0.22 + airDmg * 0.03) * (0.8 + rng() * 0.4))
@@ -804,6 +913,7 @@ export function executeDirectAirstrike(
       baseCopy.landBombers,
       Math.round((airDmg / 28) * (0.7 + rng() * 0.5))
     );
+    enemyPlanesLostTotal = defFightersLost + defBombersLost;
     baseCopy = applyLossesToBaseAircraft(
       baseCopy,
       defFightersLost,
@@ -813,14 +923,18 @@ export function executeDirectAirstrike(
 
     const fuelBurn = Math.min(baseCopy.fuel, Math.round(airDmg * 2.8));
     const ammoBurn = Math.min(baseCopy.ammo, Math.round(airDmg * 2.0));
+    fuelBurnedTotal = fuelBurn;
+    ammoBurnedTotal = ammoBurn;
     baseCopy.fuel -= fuelBurn;
     baseCopy.ammo -= ammoBurn;
 
     const garrisonRes = applyBaseGarrisonDamage(state, baseCopy.id, baseCopy.faction, Math.round(airDmg * 0.42));
+    garrisonDamageDealt = garrisonRes.actualDmg;
     regiments = garrisonRes.regiments;
     bases[baseCopy.id] = baseCopy;
 
     const baseName = getBaseName(baseCopy);
+    targetLabelName = baseName;
     title = i18n.t('tactical.telegrams.airstrikeBaseTitle', { fleet: fleetName, base: baseName });
     body = i18n.t('tactical.telegrams.airstrikeBaseBody', {
       fleet: fleetName,
@@ -846,6 +960,7 @@ export function executeDirectAirstrike(
       defFighters += ds.airWing.fighters;
       defAa += ds.aa;
     }
+    enemyFighters = defFighters;
     defAa = defAa * (1 + defTech.aa / 100);
 
     const capReduction = Math.min(
@@ -858,6 +973,7 @@ export function executeDirectAirstrike(
     // Attacker plane losses
     const lossRatio = Math.min(0.4, 0.07 + capReduction * 0.32 + aaReduction * 0.24);
     const planesLost = deductSortieLosses(lossRatio);
+    planesLostTotal = planesLost;
 
     // Defender CAP fighter losses
     if (defFighters > 0 && escortFighters > 0) {
@@ -865,6 +981,7 @@ export function executeDirectAirstrike(
       for (const ds of defShips) {
         if (ds.airWing.fighters > 0) {
           const fLoss = Math.round(ds.airWing.fighters * capLossRatio);
+          enemyPlanesLostTotal += fLoss;
           const updatedDs = applyRoleLossesToShip(ds, fLoss, 0, 0, defFacState?.customAircraftModels);
           ds.airWing = updatedDs.airWing;
         }
@@ -891,14 +1008,17 @@ export function executeDirectAirstrike(
         target.status = 'SUNK';
         target.fleetId = null;
         sunkNames.push(getShipName(target));
+        sunkShipNames.push(getShipName(target));
       }
     }
+    totalDamageDealt = totalDmg;
 
     fleets[targetFleet.id].shipIds = fleets[targetFleet.id].shipIds.filter(
       (sid) => ships[sid] && ships[sid].status !== 'SUNK'
     );
 
     const defFleetName = getFleetName(targetFleet);
+    targetLabelName = defFleetName;
     const sunkNote =
       sunkNames.length > 0
         ? i18n.t('tactical.telegrams.sunkNote', { ships: sunkNames.join('、') })
@@ -925,6 +1045,66 @@ export function executeDirectAirstrike(
     read: false,
   };
 
+  const airstrikeBattle: BattleState = {
+    id: `airstrike_${state.dayCount}_${Date.now()}`,
+    battleType: 'AIRSTRIKE',
+    locationName: targetLabelName || i18n.t('battle.locationOpenSea'),
+    locationX: targetX,
+    locationY: targetY,
+    baseId: targetBase ? targetBase.id : null,
+    attackerFaction: fleet.faction,
+    defenderFaction: targetBase ? targetBase.faction : targetFleet!.faction,
+    attackerFleetId: fleet.id,
+    defenderFleetId: targetFleet ? targetFleet.id : null,
+    phase: 'AIR',
+    stance: 'CARRIER_STANDOFF',
+    isNight: false,
+    weather: mapWeatherToBattle(state.weatherGlobal),
+    reconWinner: fleet.faction,
+    attackerReconScore: 65,
+    defenderReconScore: 35,
+    attackerShips: buildPostStrikeSnapshots(fleet.shipIds, state.ships, ships),
+    defenderShips: targetFleet
+      ? buildPostStrikeSnapshots(targetFleet.shipIds, state.ships, ships)
+      : [],
+    baseDamageDealt: targetKind === 'BASE' ? totalDamageDealt : 0,
+    garrisonDamageDealt,
+    baseCaptured: false,
+    landBattle: null,
+    airstrikeVisual: {
+      sourceKind: 'CARRIER',
+      targetKind,
+      sourceName: fleetName,
+      targetName: targetLabelName,
+      fighters: escortFighters,
+      diveBombers: totalDiveBombers,
+      torpedoBombers: totalTorpBombers,
+      enemyFighters,
+      planesLost: planesLostTotal,
+      enemyPlanesLost: enemyPlanesLostTotal,
+      totalDamage: totalDamageDealt,
+      garrisonDamage: garrisonDamageDealt,
+      fuelBurned: fuelBurnedTotal,
+      ammoBurned: ammoBurnedTotal,
+      modelSummary,
+      sunkNames: sunkShipNames,
+    },
+    alreadyApplied: true,
+    logs: [
+      {
+        phase: 'AIR',
+        text: title,
+        highlight: fleet.faction,
+      },
+      {
+        phase: 'AIR',
+        text: body,
+        highlight: sunkShipNames.length > 0 ? 'CRITICAL' : 'NEUTRAL',
+      },
+    ],
+    animationSeed: state.dayCount * 173 + Math.round(targetX),
+  };
+
   return {
     nextState: {
       ...state,
@@ -944,6 +1124,7 @@ export function executeDirectAirstrike(
       label,
       timestamp: Date.now(),
     },
+    battle: airstrikeBattle,
   };
 }
 
@@ -1080,6 +1261,15 @@ export function executeBaseAirstrike(
   let title = '';
   let body = '';
   let label = '';
+  let targetLabelName = '';
+  let enemyFighters = 0;
+  let planesLostTotal = 0;
+  let enemyPlanesLostTotal = 0;
+  let totalDamageDealt = 0;
+  let garrisonDamageDealt = 0;
+  let fuelBurnedTotal = 0;
+  let ammoBurnedTotal = 0;
+  const sunkShipNames: string[] = [];
 
   if (targetKind === 'BASE' && targetBase) {
     const defFacState = state.factions[targetBase.faction];
@@ -1093,6 +1283,7 @@ export function executeBaseAirstrike(
       defFacState?.activeCustomAircraftIds
     );
     const defFighters = baseCopy.landFighters;
+    enemyFighters = defFighters;
     const defAa = baseCopy.fortLevel * 30 + baseCopy.airfieldLevel * 12;
 
     const capReduction = Math.min(
@@ -1104,8 +1295,10 @@ export function executeBaseAirstrike(
 
     const lossRatio = Math.min(0.38, 0.06 + capReduction * 0.32 + aaReduction * 0.22);
     const planesLost = deductBaseSortieLosses(lossRatio);
+    planesLostTotal = planesLost;
 
     const airDmg = Math.max(15, Math.round(effectivePower * 0.52 * (0.85 + rng() * 0.3)));
+    totalDamageDealt = airDmg;
     const defFightersLost = Math.min(
       baseCopy.landFighters,
       Math.round((escortFighters * 0.22 + airDmg * 0.03) * (0.8 + rng() * 0.4))
@@ -1114,6 +1307,7 @@ export function executeBaseAirstrike(
       baseCopy.landBombers,
       Math.round((airDmg / 28) * (0.7 + rng() * 0.5))
     );
+    enemyPlanesLostTotal = defFightersLost + defBombersLost;
     baseCopy = applyLossesToBaseAircraft(
       baseCopy,
       defFightersLost,
@@ -1123,6 +1317,8 @@ export function executeBaseAirstrike(
 
     const fuelBurn = Math.min(baseCopy.fuel, Math.round(airDmg * 2.8));
     const ammoBurn = Math.min(baseCopy.ammo, Math.round(airDmg * 2.0));
+    fuelBurnedTotal = fuelBurn;
+    ammoBurnedTotal = ammoBurn;
     baseCopy.fuel -= fuelBurn;
     baseCopy.ammo -= ammoBurn;
 
@@ -1132,10 +1328,12 @@ export function executeBaseAirstrike(
       baseCopy.faction,
       Math.round(airDmg * 0.42)
     );
+    garrisonDamageDealt = garrisonRes.actualDmg;
     regiments = garrisonRes.regiments;
     bases[baseCopy.id] = baseCopy;
 
     const targetName = getBaseName(baseCopy);
+    targetLabelName = targetName;
     title = i18n.t('tactical.telegrams.baseAirstrikeBaseTitle', {
       origin: originName,
       base: targetName,
@@ -1164,6 +1362,7 @@ export function executeBaseAirstrike(
       defFighters += ds.airWing.fighters;
       defAa += ds.aa;
     }
+    enemyFighters = defFighters;
     defAa = defAa * (1 + defTech.aa / 100);
 
     const capReduction = Math.min(
@@ -1175,6 +1374,7 @@ export function executeBaseAirstrike(
 
     const lossRatio = Math.min(0.4, 0.07 + capReduction * 0.32 + aaReduction * 0.24);
     const planesLost = deductBaseSortieLosses(lossRatio);
+    planesLostTotal = planesLost;
 
     if (defFighters > 0 && escortFighters > 0) {
       const capLossRatio = Math.min(
@@ -1184,6 +1384,7 @@ export function executeBaseAirstrike(
       for (const ds of defShips) {
         if (ds.airWing.fighters > 0) {
           const fLoss = Math.round(ds.airWing.fighters * capLossRatio);
+          enemyPlanesLostTotal += fLoss;
           const updatedDs = applyRoleLossesToShip(
             ds,
             fLoss,
@@ -1217,14 +1418,17 @@ export function executeBaseAirstrike(
         target.status = 'SUNK';
         target.fleetId = null;
         sunkNames.push(getShipName(target));
+        sunkShipNames.push(getShipName(target));
       }
     }
+    totalDamageDealt = totalDmg;
 
     fleets[targetFleet.id].shipIds = fleets[targetFleet.id].shipIds.filter(
       (sid) => ships[sid] && ships[sid].status !== 'SUNK'
     );
 
     const defFleetName = getFleetName(targetFleet);
+    targetLabelName = defFleetName;
     const sunkNote =
       sunkNames.length > 0
         ? i18n.t('tactical.telegrams.sunkNote', { ships: sunkNames.join('、') })
@@ -1256,6 +1460,67 @@ export function executeBaseAirstrike(
     read: false,
   };
 
+  const baseAirstrikeBattle: BattleState = {
+    id: `base_airstrike_${state.dayCount}_${Date.now()}`,
+    battleType: 'AIRSTRIKE',
+    locationName: targetLabelName || i18n.t('battle.locationOpenSea'),
+    locationX: targetX,
+    locationY: targetY,
+    baseId: targetBase ? targetBase.id : null,
+    attackerBaseId: originBase.id,
+    attackerFaction: originBase.faction,
+    defenderFaction: targetBase ? targetBase.faction : targetFleet!.faction,
+    attackerFleetId: null,
+    defenderFleetId: targetFleet ? targetFleet.id : null,
+    phase: 'AIR',
+    stance: 'CARRIER_STANDOFF',
+    isNight: false,
+    weather: mapWeatherToBattle(state.weatherGlobal),
+    reconWinner: originBase.faction,
+    attackerReconScore: 65,
+    defenderReconScore: 35,
+    attackerShips: [],
+    defenderShips: targetFleet
+      ? buildPostStrikeSnapshots(targetFleet.shipIds, state.ships, ships)
+      : [],
+    baseDamageDealt: targetKind === 'BASE' ? totalDamageDealt : 0,
+    garrisonDamageDealt,
+    baseCaptured: false,
+    landBattle: null,
+    airstrikeVisual: {
+      sourceKind: 'BASE',
+      targetKind,
+      sourceName: originName,
+      targetName: targetLabelName,
+      fighters: escortFighters,
+      diveBombers: totalDiveBombers,
+      torpedoBombers: totalTorpBombers,
+      enemyFighters,
+      planesLost: planesLostTotal,
+      enemyPlanesLost: enemyPlanesLostTotal,
+      totalDamage: totalDamageDealt,
+      garrisonDamage: garrisonDamageDealt,
+      fuelBurned: fuelBurnedTotal,
+      ammoBurned: ammoBurnedTotal,
+      modelSummary,
+      sunkNames: sunkShipNames,
+    },
+    alreadyApplied: true,
+    logs: [
+      {
+        phase: 'AIR',
+        text: title,
+        highlight: originBase.faction,
+      },
+      {
+        phase: 'AIR',
+        text: body,
+        highlight: sunkShipNames.length > 0 ? 'CRITICAL' : 'NEUTRAL',
+      },
+    ],
+    animationSeed: state.dayCount * 193 + Math.round(targetX),
+  };
+
   return {
     nextState: {
       ...state,
@@ -1275,5 +1540,6 @@ export function executeBaseAirstrike(
       label,
       timestamp: Date.now(),
     },
+    battle: baseAirstrikeBattle,
   };
 }

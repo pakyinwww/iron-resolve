@@ -378,6 +378,17 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     expect(strikeOk).toBe(true);
     expect(useGameStore.getState().tacticalTargeting).toBeNull();
     expect(useGameStore.getState().lastStrikeEffect?.type).toBe('BASE_AIRSTRIKE');
+    expect(useGameStore.getState().activeBattle?.battleType).toBe('AIRSTRIKE');
+    expect(useGameStore.getState().activeBattle?.airstrikeVisual?.sourceKind).toBe('BASE');
+    expect(useGameStore.getState().speed).toBe(0);
+
+    // Stepping & finishing an alreadyApplied AIRSTRIKE battle clears activeBattle without double-applying
+    const fuelAfterStrike = useGameStore.getState().bases[enemyTarget.id].fuel;
+    useGameStore.getState().stepBattle();
+    expect(useGameStore.getState().activeBattle?.phase).toBe('RESULT');
+    useGameStore.getState().finishBattle();
+    expect(useGameStore.getState().activeBattle).toBeNull();
+    expect(useGameStore.getState().bases[enemyTarget.id].fuel).toBe(fuelAfterStrike);
 
     // 4. Execute range-first BASE_FERRY (no pre-selected model) with post-click batch selection
     useGameStore.getState().startBaseFerryTargeting(origin.id);

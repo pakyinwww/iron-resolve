@@ -54,9 +54,16 @@ import {
   getDivisionLegDays,
   getDivisionStats,
   MAX_REGIMENTS_PER_DIVISION,
+  PendingLandBattleInfo,
   stepArmyDaily,
 } from './army';
-import { advanceBattlePhase, applyBattleResult, getFactionTechBonuses, initiateBattle } from './battle';
+import {
+  advanceBattlePhase,
+  applyBattleResult,
+  getFactionTechBonuses,
+  initiateBattle,
+  initiateOverlandBattle,
+} from './battle';
 import { processHistoricalDiplomacy } from './diplomacy';
 import {
   getBaseDailyFoodOutput,
@@ -811,6 +818,7 @@ export function advanceOneDay(prevState: GameState): GameState {
   }
 
   // Build intermediate state
+  let pendingLandBattle: PendingLandBattleInfo | null = null;
   stepArmyDaily({
     nextDay,
     dateStr,
@@ -823,6 +831,11 @@ export function advanceOneDay(prevState: GameState): GameState {
     divisions,
     addTelegram: (title, body, category) => {
       telegrams = pushTelegram(telegrams, nextDay, dateStr, title, body, category);
+    },
+    onPlayerLandBattle: (info) => {
+      if (pendingBattle || pendingLandBattle) return false;
+      pendingLandBattle = info;
+      return true;
     },
   });
 
@@ -927,6 +940,23 @@ export function advanceOneDay(prevState: GameState): GameState {
         ),
       };
     }
+  }
+
+  // 9b. Trigger Interactive Overland Land Battle if a player division/base is engaged
+  if (pendingLandBattle) {
+    const landInfo = pendingLandBattle as PendingLandBattleInfo;
+    const landBattle = initiateOverlandBattle(
+      nextState,
+      landInfo.divisionId,
+      landInfo.targetBaseId,
+      landInfo.originBaseId
+    );
+    return {
+      ...nextState,
+      speed: 0,
+      activeBattle: landBattle,
+      factions: syncFactionResourceTotals(nextState.factions, nextState.bases),
+    };
   }
 
   return {

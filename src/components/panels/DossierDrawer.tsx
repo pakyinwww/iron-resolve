@@ -477,6 +477,57 @@ const BasePanel: React.FC = () => {
         </div>
       </div>
 
+      {/* Docked Fleets (placed near top so clicking a base lets you select fleets immediately) */}
+      {base.portLevel > 0 && (
+        <div className="rounded border border-[#8c6d3f]/50 bg-[#faf3e3] p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="flex items-center gap-1.5 font-bold text-[#102136]">
+              <Anchor className="h-3.5 w-3.5 text-[#8c6d3f]" />
+              {t('panels.base.dockedFleets', { count: dockedFleets.length })}
+            </span>
+            {isFriendly && (
+              <button
+                onClick={() =>
+                  createFleet(
+                    t('panels.base.newFleetDefaultName', { base: locBaseName }),
+                    base.id
+                  )
+                }
+                className="navy-btn flex items-center gap-1 rounded px-2 py-0.5 text-[11px]"
+              >
+                <Plus className="h-3 w-3" /> {t('panels.base.newFleetBtn')}
+              </button>
+            )}
+          </div>
+          {dockedFleets.length === 0 ? (
+            <div className="text-[11px] text-[#6b5a42]">{t('panels.base.noDockedFleets')}</div>
+          ) : (
+            <div className="space-y-1.5">
+              {dockedFleets.map((fl) => (
+                <button
+                  key={fl.id}
+                  onClick={() => selectFleet(fl.id)}
+                  className="group flex w-full items-center justify-between gap-2 rounded border border-[#8c6d3f]/45 bg-[#fffaf0] px-2.5 py-2 text-left transition-colors hover:border-[#102136] hover:bg-[#f7edd8]"
+                >
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <Ship className="h-3.5 w-3.5 shrink-0 text-[#8c6d3f]" />
+                    <span className="truncate font-bold text-[#102136]">{getFleetName(fl)}</span>
+                    {fl.mission !== 'IDLE' && (
+                      <span className="shrink-0 rounded bg-[#d9a441]/25 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#7a5200]">
+                        {getMissionLabel(fl.mission)}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px] text-[#5e4d36] group-hover:text-[#102136]">
+                    {t('panels.base.shipsArrow', { count: fl.shipIds.length })}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {isFriendly && <BaseLogisticsPanel key={base.id} base={base} />}
       {/* Facilities & Airbase */}
       <div className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-3">
@@ -694,48 +745,6 @@ const BasePanel: React.FC = () => {
         )}
       </div>
 
-      {/* Docked Fleets */}
-      {base.portLevel > 0 && (
-      <div className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="font-bold text-[#102136]">
-            {t('panels.base.dockedFleets', { count: dockedFleets.length })}
-          </span>
-          {isFriendly && (
-            <button
-              onClick={() =>
-                createFleet(
-                  t('panels.base.newFleetDefaultName', { base: locBaseName }),
-                  base.id
-                )
-              }
-              className="navy-btn flex items-center gap-1 rounded px-2 py-0.5 text-[11px]"
-            >
-              <Plus className="h-3 w-3" /> {t('panels.base.newFleetBtn')}
-            </button>
-          )}
-        </div>
-        {dockedFleets.length === 0 ? (
-          <div className="text-[11px] text-[#6b5a42]">{t('panels.base.noDockedFleets')}</div>
-        ) : (
-          <div className="space-y-1.5">
-            {dockedFleets.map((fl) => (
-              <button
-                key={fl.id}
-                onClick={() => selectFleet(fl.id)}
-                className="flex w-full items-center justify-between rounded border border-[#8c6d3f]/40 bg-[#fffaf0] px-2.5 py-1.5 hover:border-[#102136]"
-              >
-                <span className="font-bold text-[#102136]">{getFleetName(fl)}</span>
-                <span className="font-mono text-[11px] text-[#5e4d36]">
-                  {t('panels.base.shipsArrow', { count: fl.shipIds.length })}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-      )}
-
       {/* Unassigned / Reserve Ships at Naval Base */}
       {base.portLevel > 0 && (
       <div className="rounded border border-[#8c6d3f]/40 bg-[#faf3e3] p-3">
@@ -948,6 +957,7 @@ const FleetListView: React.FC = () => {
 const FleetPanel: React.FC = () => {
   const { t, i18n } = useTranslation();
   const selectedFleetId = useGameStore((s) => s.selectedFleetId);
+  const selectBase = useGameStore((s) => s.selectBase);
   const setActivePanel = useGameStore((s) => s.setActivePanel);
   const fleets = useGameStore((s) => s.fleets);
   const ships = useGameStore((s) => s.ships);
@@ -1012,15 +1022,28 @@ const FleetPanel: React.FC = () => {
   const factionAdmirals = Object.values(admirals).filter((a) => a.faction === fleet.faction);
   const currentAdm = fleet.admiralId ? admirals[fleet.admiralId] : null;
 
+  const dockedBase = fleet.baseId ? bases[fleet.baseId] : null;
+
   return (
     <div className="space-y-4">
-      <button
-        onClick={() => setActivePanel('FLEET')}
-        className="flex items-center gap-1 rounded border border-[#8c6d3f]/50 bg-[#faf3e3] px-2.5 py-1 text-[11px] font-bold text-[#102136] transition-colors hover:bg-[#efe4cc]"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        {t('panels.fleet.backToList')}
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={() => setActivePanel('FLEET')}
+          className="flex items-center gap-1 rounded border border-[#8c6d3f]/50 bg-[#faf3e3] px-2.5 py-1 text-[11px] font-bold text-[#102136] transition-colors hover:bg-[#efe4cc]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          {t('panels.fleet.backToList')}
+        </button>
+        {dockedBase && (
+          <button
+            onClick={() => selectBase(dockedBase.id)}
+            className="flex items-center gap-1 rounded border border-[#8c6d3f]/50 bg-[#fffaf0] px-2.5 py-1 text-[11px] font-bold text-[#102136] transition-colors hover:bg-[#efe4cc]"
+          >
+            <MapPin className="h-3.5 w-3.5 text-[#8c6d3f]" />
+            {getBaseName(dockedBase)}
+          </button>
+        )}
+      </div>
 
       {/* Fleet Header & Admiral */}
       <div className="rounded border border-[#8c6d3f]/50 bg-[#fffaf0] p-3">

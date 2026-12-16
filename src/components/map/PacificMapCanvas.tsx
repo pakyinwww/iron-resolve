@@ -28,6 +28,7 @@ import {
   drawSeaLanes,
   drawStrikeEffect,
   drawTacticalRangeOverlay,
+  getDockedFleetBadgePos,
 } from './mapRenderer';
 
 const MAP_W = WORLD_MAP_W;
@@ -501,27 +502,29 @@ export const PacificMapCanvas: React.FC = () => {
     const { mx, my } = screenToMap(clientX - rect.left, clientY - rect.top);
 
     const scale = markerScale(camera.zoom);
-    // Check fleets first
-    const dockedOffsets: Record<string, number> = {};
+    // Check fleets at sea first (docked fleets are shown as badges on bases and selected via the base panel)
+    const basesWithDockedFleets = new Set<string>();
     for (const fleet of Object.values(fleets)) {
       if (fleet.shipIds.length === 0) continue;
-      let fx = fleet.x;
-      let fy = fleet.y;
       if (fleet.baseId) {
-        const count = dockedOffsets[fleet.baseId] ?? 0;
-        dockedOffsets[fleet.baseId] = count + 1;
-        fx += (20 + count * 18) * scale;
-        fy -= 16 * scale;
+        basesWithDockedFleets.add(fleet.baseId);
+        continue;
       }
-      if (Math.hypot(mx - fx, my - fy) <= 16 * scale) {
+      if (Math.hypot(mx - fleet.x, my - fleet.y) <= 16 * scale) {
         return { fleet };
       }
     }
 
-    // Check bases
+    // Check bases (including their docked-fleet indicator badge)
     for (const base of Object.values(bases)) {
       if (Math.hypot(mx - base.x, my - base.y) <= 18 * scale) {
         return { base };
+      }
+      if (basesWithDockedFleets.has(base.id)) {
+        const badgePos = getDockedFleetBadgePos(base, scale);
+        if (Math.hypot(mx - badgePos.x, my - badgePos.y) <= 13 * scale) {
+          return { base };
+        }
       }
     }
     return {};
@@ -675,6 +678,9 @@ export const PacificMapCanvas: React.FC = () => {
       const stationedCount = Object.values(divisions ?? {}).filter(
         (d) => d.baseId === baseId
       ).length;
+      const dockedFleetCount = Object.values(fleets).filter(
+        (f) => f.baseId === baseId && f.shipIds.length > 0
+      ).length;
       setHoveredInfo({
         x: e.clientX - rect.left + 14,
         y: e.clientY - rect.top - 10,
@@ -686,6 +692,7 @@ export const PacificMapCanvas: React.FC = () => {
             ammo: hit.base.ammo,
             garrison: stationedCount,
           }) +
+          (dockedFleetCount > 0 ? t('map.hoverBaseFleets', { count: dockedFleetCount }) : '') +
           getTacticalHoverSuffix(
             'BASE',
             hit.base.x,

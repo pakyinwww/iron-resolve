@@ -607,14 +607,42 @@ export interface LandBattleState {
   landBombersLost?: number;
 }
 
+export interface AirstrikeVisualInfo {
+  sourceKind: 'CARRIER' | 'BASE';
+  targetKind: 'BASE' | 'FLEET';
+  sourceName: string;
+  targetName: string;
+  fighters: number;
+  diveBombers: number;
+  torpedoBombers: number;
+  enemyFighters: number;
+  planesLost: number;
+  enemyPlanesLost: number;
+  totalDamage: number;
+  garrisonDamage: number;
+  fuelBurned: number;
+  ammoBurned: number;
+  modelSummary: string;
+  sunkNames: string[];
+}
+
+export interface ShellVisualInfo {
+  sourceName: string;
+  targetName: string;
+  totalDamage: number;
+  counterDamage: number;
+  sunkNames: string[];
+}
+
 export interface BattleState {
   id: string;
-  battleType?: 'NAVAL' | 'OVERLAND' | 'SHORE_BOMBARD';
+  battleType?: 'NAVAL' | 'OVERLAND' | 'SHORE_BOMBARD' | 'AIRSTRIKE' | 'SHELL';
   locationName: string;
   locationX: number;
   locationY: number;
   baseId: string | null; // if battle happens at a base
   attackerBaseId?: string | null; // origin base for overland assaults
+  attackerDivisionId?: string | null; // attacking division for overland/airborne battles
   attackerFaction: Faction;
   defenderFaction: Faction;
   attackerFleetId: string | null;
@@ -632,6 +660,9 @@ export interface BattleState {
   garrisonDamageDealt: number;
   baseCaptured: boolean;
   landBattle?: LandBattleState | null;
+  airstrikeVisual?: AirstrikeVisualInfo | null;
+  shellVisual?: ShellVisualInfo | null;
+  alreadyApplied?: boolean;
   logs: BattleLogEntry[];
   animationSeed: number;
 }

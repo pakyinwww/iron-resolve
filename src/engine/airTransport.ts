@@ -19,6 +19,7 @@ import {
   TelegramMessage,
 } from '../types/game';
 import { getDivisionStats, resolveDivisionBattle } from './army';
+import { initiateOverlandBattle } from './battle';
 import { getBaseMaxFood, getBaseMaxStockpile, syncFactionResourceTotals } from './economy';
 import { getDistance } from './pathfinding';
 
@@ -658,6 +659,55 @@ export function executeAirborneOperation(
 
   // Hostile target: Airborne Assault!
   const targetBase = nextBases[rawTo.id];
+  const hasDefenders = Object.values(nextDivisions).some(
+    (d) =>
+      d.baseId === targetBase.id &&
+      isHostile(d.faction, nextDiv.faction, state.scenarioId, state.warPairs) &&
+      d.regimentIds.some((id) => nextRegiments[id]?.status === 'ACTIVE')
+  );
+
+  if (hasDefenders && (div.faction === state.playerFaction || rawTo.faction === state.playerFaction)) {
+    const intermediateState: GameState = {
+      ...state,
+      bases: nextBases,
+      regiments: nextRegiments,
+      divisions: nextDivisions,
+      factions: syncFactionResourceTotals(state.factions, nextBases),
+    };
+    const airborneBattle = initiateOverlandBattle(
+      intermediateState,
+      nextDiv.id,
+      targetBase.id,
+      nextFrom.id
+    );
+    const effect: StrikeVisualEffect = {
+      id: Date.now() + Math.floor(rng() * 1000),
+      type: 'AIRBORNE_ASSAULT',
+      fromX: nextFrom.x,
+      fromY: nextFrom.y,
+      toX: rawTo.x,
+      toY: rawTo.y,
+      label: i18n.t('airlift.assaultEffectWin', { base: getBaseName(rawTo) }),
+      timestamp: Date.now(),
+    };
+    return {
+      ok: true,
+      mode: 'ASSAULT',
+      captured: false,
+      nextState: {
+        ...intermediateState,
+        speed: 0,
+        activeBattle: airborneBattle,
+      },
+      planesUsed: reqTransports,
+      transportLosses,
+      escortLosses,
+      fuelSpent: fuelCost,
+      riskPct: risk.riskPct,
+      effect,
+    };
+  }
+
   const outcome = resolveDivisionBattle(
     nextDiv,
     targetBase,
@@ -665,7 +715,8 @@ export function executeAirborneOperation(
     nextBases,
     nextDivisions,
     nextRegiments,
-    state.scenarioId
+    state.scenarioId,
+    state.warPairs
   );
 
   if (!outcome.captured) {
