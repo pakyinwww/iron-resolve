@@ -701,6 +701,103 @@ export const AIRCRAFT_MODELS: AircraftModel[] = [
     attackPower: 1.44,
     requiredTechId: 'air_2',
   },
+  // FRA (France & European Allies)
+  {
+    id: 'fra_d520',
+    name: 'D.520 戰鬥機',
+    englishName: 'Dewoitine D.520',
+    faction: 'FRA',
+    role: 'FIGHTER',
+    combatRadiusKm: 830,
+    combatRadiusPx: 184,
+    attackPower: 1.04,
+  },
+  {
+    id: 'fra_p47_ff',
+    name: 'P-47 雷霆式 (自由法國)',
+    englishName: 'P-47 Thunderbolt FAFL',
+    faction: 'FRA',
+    role: 'FIGHTER',
+    combatRadiusKm: 1060,
+    combatRadiusPx: 234,
+    attackPower: 1.26,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'fra_ouragan',
+    name: 'MD.450 暴風噴射戰機',
+    englishName: 'Dassault Ouragan',
+    faction: 'FRA',
+    role: 'FIGHTER',
+    combatRadiusKm: 1260,
+    combatRadiusPx: 276,
+    attackPower: 1.5,
+    requiredTechId: 'air_3',
+  },
+  {
+    id: 'fra_ln401',
+    name: 'LN.401 俯衝轟炸機',
+    englishName: 'Loire-Nieuport LN.401',
+    faction: 'FRA',
+    role: 'DIVE_BOMBER',
+    combatRadiusKm: 740,
+    combatRadiusPx: 164,
+    attackPower: 1.0,
+  },
+  {
+    id: 'fra_sbd_ff',
+    name: 'SBD 無畏式 (自由法國)',
+    englishName: 'SBD Dauntless FAFL',
+    faction: 'FRA',
+    role: 'DIVE_BOMBER',
+    combatRadiusKm: 930,
+    combatRadiusPx: 204,
+    attackPower: 1.24,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'fra_sb2c_ff',
+    name: 'SB2C 地獄俯衝者 (歐盟)',
+    englishName: 'SB2C Helldiver Allied Europe',
+    faction: 'FRA',
+    role: 'DIVE_BOMBER',
+    combatRadiusKm: 1130,
+    combatRadiusPx: 248,
+    attackPower: 1.44,
+    requiredTechId: 'air_2',
+  },
+  {
+    id: 'fra_late298',
+    name: 'Laté 298 魚雷攻擊機',
+    englishName: 'Latécoère 298',
+    faction: 'FRA',
+    role: 'TORPEDO_BOMBER',
+    combatRadiusKm: 840,
+    combatRadiusPx: 186,
+    attackPower: 1.02,
+  },
+  {
+    id: 'fra_a20_ff',
+    name: 'A-20 浩劫攻擊機 (歐盟)',
+    englishName: 'A-20 Havoc FAFL',
+    faction: 'FRA',
+    role: 'TORPEDO_BOMBER',
+    combatRadiusKm: 1050,
+    combatRadiusPx: 230,
+    attackPower: 1.26,
+    requiredTechId: 'air_1',
+  },
+  {
+    id: 'fra_tbf_ff',
+    name: 'TBF 復仇者魚雷機 (自由法國)',
+    englishName: 'TBF Avenger FAFL',
+    faction: 'FRA',
+    role: 'TORPEDO_BOMBER',
+    combatRadiusKm: 1160,
+    combatRadiusPx: 256,
+    attackPower: 1.44,
+    requiredTechId: 'air_2',
+  },
 
   // ================= SEAPLANES (RECON & ASW ONLY) =================
   {
@@ -850,6 +947,27 @@ export const AIRCRAFT_MODELS: AircraftModel[] = [
     attackPower: 1.25,
     requiredTechId: 'air_1',
   },
+  {
+    id: 'fra_loire130',
+    name: 'Loire 130 水上偵察機',
+    englishName: 'Loire 130',
+    faction: 'FRA',
+    role: 'SEAPLANE',
+    combatRadiusKm: 610,
+    combatRadiusPx: 136,
+    attackPower: 1.02,
+  },
+  {
+    id: 'fra_os2u_ff',
+    name: 'OS2U 翠鳥水偵 (自由法國)',
+    englishName: 'OS2U Kingfisher FNFL',
+    faction: 'FRA',
+    role: 'SEAPLANE',
+    combatRadiusKm: 830,
+    combatRadiusPx: 182,
+    attackPower: 1.25,
+    requiredTechId: 'air_1',
+  },
 
   // ================= TRANSPORT AIRCRAFT (WWII Historical) =================
   // USN
@@ -934,6 +1052,30 @@ export const AIRCRAFT_MODELS: AircraftModel[] = [
     combatRadiusPx: 310,
     attackPower: 0.25,
     cargoCapacity: 65,
+    requiredTechId: 'air_1',
+  },
+  // FRA
+  {
+    id: 'fra_potez650',
+    name: 'Potez 650 運輸機',
+    englishName: 'Potez 650',
+    faction: 'FRA',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1150,
+    combatRadiusPx: 250,
+    attackPower: 0.2,
+    cargoCapacity: 38,
+  },
+  {
+    id: 'fra_c47_ff',
+    name: 'C-47 自由法國運輸機',
+    englishName: 'C-47 Skytrain (FAFL)',
+    faction: 'FRA',
+    role: 'TRANSPORT',
+    combatRadiusKm: 1400,
+    combatRadiusPx: 300,
+    attackPower: 0.25,
+    cargoCapacity: 60,
     requiredTechId: 'air_1',
   },
   // USSR
@@ -1647,10 +1789,16 @@ export interface BaseAirGroupInfo {
   fighters: number;
   diveBombers: number;
   torpedoBombers: number;
-  /** Effective combat radius in map pixels for the selected airstrike mode. */
+  /** Effective combat radius in map pixels for the selected airstrike mode (shortest bomber). */
   radiusPx: number;
-  /** Effective combat radius in km for the selected airstrike mode. */
+  /** Effective combat radius in km for the selected airstrike mode (shortest bomber). */
   radiusKm: number;
+  /** Maximum combat radius in map pixels among participating bombers at this base. */
+  maxRadiusPx: number;
+  /** Maximum combat radius in km among participating bombers at this base. */
+  maxRadiusKm: number;
+  /** Longest-range participating bomber model at this base (if any). */
+  longestRangeBomberModel: AircraftModel | null;
   /** Number of strike bombers participating in the selected mode. */
   strikeBombers: number;
   /** Participating bomber models for display. */
@@ -1727,14 +1875,26 @@ export function getBaseAirGroupInfo(
 
   let radiusPx = 0;
   let radiusKm = 0;
+  let maxRadiusPx = 0;
+  let maxRadiusKm = 0;
+  let longestRangeBomberModel: AircraftModel | null = null;
   if (activeBomberModels.length > 0) {
     radiusPx = Math.min(...activeBomberModels.map((m) => m.combatRadiusPx));
     radiusKm = Math.min(...activeBomberModels.map((m) => m.combatRadiusKm));
+    for (const m of activeBomberModels) {
+      if (m.combatRadiusPx > maxRadiusPx) {
+        maxRadiusPx = m.combatRadiusPx;
+        maxRadiusKm = m.combatRadiusKm;
+        longestRangeBomberModel = m;
+      }
+    }
   } else {
     const fallbackModel =
       mode === 'TORPEDO_BOMBER' ? torpedoBomberModel : diveBomberModel;
     radiusPx = fallbackModel.combatRadiusPx;
     radiusKm = fallbackModel.combatRadiusKm;
+    maxRadiusPx = fallbackModel.combatRadiusPx;
+    maxRadiusKm = fallbackModel.combatRadiusKm;
   }
 
   return {
@@ -1746,9 +1906,112 @@ export function getBaseAirGroupInfo(
     torpedoBombers,
     radiusPx,
     radiusKm,
+    maxRadiusPx,
+    maxRadiusKm,
+    longestRangeBomberModel,
     strikeBombers,
     activeBomberModels,
   };
+}
+
+export interface BaseFerryRangeInfo {
+  maxRadiusPx: number;
+  maxRadiusKm: number;
+  longestRangeModel: AircraftModel | null;
+  totalPlanes: number;
+  entries: Array<{ model: AircraftModel; count: number }>;
+}
+
+/**
+ * Computes a base's maximum ferry range based on the longest-range non-seaplane
+ * aircraft currently stationed in its hangar, and optionally filters entries to
+ * only those whose combatRadiusPx >= minRangePx.
+ */
+export function getBaseFerryRangeInfo(
+  base: Base,
+  completedTechIds: string[],
+  customModels?: AircraftModel[],
+  activeCustomIds?: Partial<Record<AircraftRole, string>>,
+  minRangePx = 0
+): BaseFerryRangeInfo {
+  const hydrated = hydrateBaseAircraftStock(base, completedTechIds, customModels, activeCustomIds);
+  const stock = hydrated.aircraftStock ?? {};
+
+  let maxRadiusPx = 0;
+  let maxRadiusKm = 0;
+  let longestRangeModel: AircraftModel | null = null;
+  let totalPlanes = 0;
+  const entries: Array<{ model: AircraftModel; count: number }> = [];
+
+  for (const [mid, cnt] of Object.entries(stock)) {
+    if (cnt <= 0) continue;
+    const m = findAircraftModel(mid, customModels);
+    if (!m || m.role === 'SEAPLANE') continue;
+    if (minRangePx > 0 && m.combatRadiusPx < minRangePx) continue;
+    totalPlanes += cnt;
+    if (m.combatRadiusPx > maxRadiusPx) {
+      maxRadiusPx = m.combatRadiusPx;
+      maxRadiusKm = m.combatRadiusKm;
+      longestRangeModel = m;
+    }
+    entries.push({ model: m, count: cnt });
+  }
+
+  entries.sort((a, b) => {
+    const rDiff = b.model.combatRadiusPx - a.model.combatRadiusPx;
+    if (rDiff !== 0) return rDiff;
+    return b.model.attackPower - a.model.attackPower;
+  });
+
+  return {
+    maxRadiusPx,
+    maxRadiusKm,
+    longestRangeModel,
+    totalPlanes,
+    entries,
+  };
+}
+
+/**
+ * Returns all combat aircraft (bombers + escort fighters, excluding seaplanes & transports)
+ * stationed at a base that have sufficient combat radius to reach `targetDistPx`.
+ */
+export function getBaseAirstrikeEligibleAircraft(
+  base: Base,
+  completedTechIds: string[],
+  targetDistPx: number,
+  customModels?: AircraftModel[],
+  activeCustomIds?: Partial<Record<AircraftRole, string>>
+): Array<{ model: AircraftModel; count: number }> {
+  const hydrated = hydrateBaseAircraftStock(base, completedTechIds, customModels, activeCustomIds);
+  const stock = hydrated.aircraftStock ?? {};
+  const roleOrder: Record<AircraftRole, number> = {
+    TORPEDO_BOMBER: 0,
+    DIVE_BOMBER: 1,
+    FIGHTER: 2,
+    TRANSPORT: 3,
+    SEAPLANE: 4,
+  };
+
+  const entries: Array<{ model: AircraftModel; count: number }> = [];
+  for (const [mid, cnt] of Object.entries(stock)) {
+    if (cnt <= 0) continue;
+    const m = findAircraftModel(mid, customModels);
+    if (!m) continue;
+    if (m.role !== 'FIGHTER' && m.role !== 'DIVE_BOMBER' && m.role !== 'TORPEDO_BOMBER') continue;
+    if (targetDistPx > 0 && m.combatRadiusPx < targetDistPx) continue;
+    entries.push({ model: m, count: cnt });
+  }
+
+  entries.sort((a, b) => {
+    const ro = roleOrder[a.model.role] - roleOrder[b.model.role];
+    if (ro !== 0) return ro;
+    const rDiff = b.model.combatRadiusPx - a.model.combatRadiusPx;
+    if (rDiff !== 0) return rDiff;
+    return b.model.attackPower - a.model.attackPower;
+  });
+
+  return entries;
 }
 
 /**

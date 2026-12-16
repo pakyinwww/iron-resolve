@@ -32,6 +32,16 @@ import { createInitialLandLineStates } from '../engine/landTransport';
 
 export const SCENARIOS: ScenarioDefinition[] = [
   {
+    id: 'marco_polo_1937',
+    title: '1937.06 盧溝橋事變前夕',
+    subtitle: '全面抗戰爆發前・歐亞戰雲密布',
+    startDate: { year: 1937, month: 6, day: 1 },
+    description:
+      '1937年夏，日本關東軍盤踞滿洲（奉天、哈爾濱、大連），虎視眈眈華北與上海；國民政府仍握有北平、上海與長江門戶。歐洲與太平洋尚處戰前局勢，各國尚未列裝後期超級戰艦，全球大戰一觸即發。',
+    isAltHistory: false,
+    difficultyLabel: '戰前開局',
+  },
+  {
     id: 'tora_1941',
     title: '1941.12 全球大戰爆發',
     subtitle: '四大洋全面開戰',
@@ -91,6 +101,7 @@ export function createInitialGameState(
 ): GameState {
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
 
+  const isPreWar = scenarioId === 'marco_polo_1937';
   const isMidway = scenarioId === 'midway_1942';
   const isAlt = scenarioId === 'iron_ocean_1943';
 
@@ -106,6 +117,17 @@ export function createInitialGameState(
     );
   }
 
+  if (isPreWar) {
+    bases['shanghai'].faction = 'ROC';
+    bases['beiping'].faction = 'ROC';
+    bases['guadalcanal'].faction = 'USN';
+    bases['rabaul'].faction = 'RN';
+    bases['brest'].faction = 'FRA';
+    bases['dakar'].faction = 'FRA';
+    bases['bergen'].faction = 'FRA';
+    bases['narvik'].faction = 'FRA';
+    bases['warsaw'].faction = 'FRA';
+  }
   if (scenarioId === 'midway_1942' || scenarioId === 'iron_ocean_1943') {
     bases['manila'].faction = 'IJN';
     bases['singapore'].faction = 'IJN';
@@ -139,7 +161,7 @@ export function createInitialGameState(
       const ship = createShipFromBlueprint(bpId, shipName, {
         fleetId: id,
         baseId,
-        exp: scenarioId === 'iron_ocean_1943' ? 55 : 30,
+        exp: scenarioId === 'iron_ocean_1943' ? 55 : isPreWar ? 20 : 30,
       });
       ships[ship.id] = ship;
       shipIds.push(ship.id);
@@ -186,6 +208,14 @@ export function createInitialGameState(
           ['ijn_takao', '高雄'],
           ['ijn_kagero', '雪風'],
         ]
+      : isPreWar
+      ? [
+          ['ijn_shokaku', '赤城'],
+          ['ijn_shokaku', '加賀'],
+          ['ijn_ryujo', '龍驤'],
+          ['ijn_takao', '高雄'],
+          ['ijn_kagero', '陽炎'],
+        ]
       : [
           ['ijn_shokaku', '赤城'],
           ['ijn_shokaku', '加賀'],
@@ -208,6 +238,14 @@ export function createInitialGameState(
           ['ijn_takao', '愛宕'],
           ['ijn_kagero', '時雨'],
         ]
+      : isPreWar
+      ? [
+          ['ijn_nagato', '長門'],
+          ['ijn_nagato', '陸奧'],
+          ['ijn_takao', '愛宕'],
+          ['ijn_agano', '阿賀野'],
+          ['ijn_kagero', '不知火'],
+        ]
       : [
           ['ijn_yamato', '大和'],
           ['ijn_nagato', '長門'],
@@ -222,13 +260,20 @@ export function createInitialGameState(
     'IJN',
     isMidway || isAlt ? 'singapore' : 'takao',
     'kurita',
-    [
-      ['ijn_nagato', '陸奧'],
-      ['ijn_takao', '摩耶'],
-      ['ijn_agano', '阿賀野'],
-      ['ijn_kagero', '夕立'],
-      ['ijn_ao', '知床'],
-    ]
+    isPreWar
+      ? [
+          ['ijn_takao', '摩耶'],
+          ['ijn_takao', '利根'],
+          ['ijn_kagero', '夕立'],
+          ['ijn_ao', '知床'],
+        ]
+      : [
+          ['ijn_nagato', '陸奧'],
+          ['ijn_takao', '摩耶'],
+          ['ijn_agano', '阿賀野'],
+          ['ijn_kagero', '夕立'],
+          ['ijn_ao', '知床'],
+        ]
   );
   addFleet(
     'ijn_f4',
@@ -264,6 +309,13 @@ export function createInitialGameState(
           ['kms_hipper', '歐根親王'],
           ['kms_z36', 'Z-36'],
         ]
+      : isPreWar
+      ? [
+          ['kms_hipper', '希佩爾上將'],
+          ['kms_hipper', '布呂歇爾'],
+          ['kms_hipper', '歐根親王'],
+          ['kms_z36', 'Z-23'],
+        ]
       : [
           ['kms_bismarck', '俾斯麥號'],
           ['kms_bismarck', '鐵必制號'],
@@ -276,7 +328,7 @@ export function createInitialGameState(
     'kms_f2',
     '大西洋狼群潛艦隊',
     'KMS',
-    'brest',
+    isPreWar ? 'kiel' : 'brest',
     'donitz',
     isAlt
       ? [
@@ -296,14 +348,20 @@ export function createInitialGameState(
     'kms_f3',
     '挪威突擊艦隊',
     'KMS',
-    'bergen',
+    isPreWar ? 'kiel' : 'bergen',
     'marschall',
-    [
-      ['kms_bismarck', '沙恩霍斯特'],
-      ['kms_hipper', '希佩爾上將'],
-      ['kms_hipper', '布呂歇爾'],
-      ['kms_z36', 'Z-25'],
-    ]
+    isPreWar
+      ? [
+          ['kms_bismarck', '沙恩霍斯特'],
+          ['kms_z36', 'Z-25'],
+          ['kms_z36', 'Z-36'],
+        ]
+      : [
+          ['kms_bismarck', '沙恩霍斯特'],
+          ['kms_hipper', '希佩爾上將'],
+          ['kms_hipper', '布呂歇爾'],
+          ['kms_z36', 'Z-25'],
+        ]
   );
 
   // ================= RM (ITALY) FLEETS =================
@@ -319,6 +377,13 @@ export function createInitialGameState(
           ['rm_littorio', '利托里奧號'],
           ['rm_aquila', '天鷹號'],
           ['rm_zara', '札拉號'],
+          ['rm_soldati', '士兵號'],
+        ]
+      : isPreWar
+      ? [
+          ['rm_cavour', '加富爾伯爵'],
+          ['rm_zara', '札拉號'],
+          ['rm_condottieri', '奧斯塔公爵'],
           ['rm_soldati', '士兵號'],
         ]
       : [
@@ -341,6 +406,12 @@ export function createInitialGameState(
           ['rm_zara', '菲烏梅號'],
           ['rm_soldati', '阿維埃雷號'],
           ['rm_cagni', '卡尼號'],
+        ]
+      : isPreWar
+      ? [
+          ['rm_zara', '菲烏梅號'],
+          ['rm_soldati', '阿維埃雷號'],
+          ['rm_marconi', '馬可尼號'],
         ]
       : [
           ['rm_cavour', '加富爾伯爵'],
@@ -365,6 +436,14 @@ export function createInitialGameState(
           ['usn_baltimore', '巴爾的摩'],
           ['usn_fletcher', '佛萊契爾'],
         ]
+      : isPreWar
+      ? [
+          ['usn_independence', '列星頓'],
+          ['usn_independence', '約克鎮號'],
+          ['usn_baltimore', '北安普頓'],
+          ['usn_cleveland', '亞特蘭大'],
+          ['usn_fletcher', '佛萊契爾'],
+        ]
       : [
           ['usn_essex', '企業號'],
           ['usn_essex', '大黃蜂號'],
@@ -387,6 +466,13 @@ export function createInitialGameState(
           ['usn_baltimore', '昆西號'],
           ['usn_ao', '西馬龍'],
         ]
+      : isPreWar
+      ? [
+          ['usn_south_dakota', '華盛頓'],
+          ['usn_baltimore', '昆西號'],
+          ['usn_cleveland', '海倫娜'],
+          ['usn_ao', '西馬龍'],
+        ]
       : [
           ['usn_south_dakota', '南達科他'],
           ['usn_south_dakota', '華盛頓'],
@@ -401,13 +487,20 @@ export function createInitialGameState(
     'USN',
     'new_york',
     'halsey',
-    [
-      ['usn_iowa', '愛荷華號'],
-      ['usn_independence', '遊騎兵號'],
-      ['usn_baltimore', '威奇托'],
-      ['usn_fletcher', '拉菲'],
-      ['usn_gato', '貓鯊號'],
-    ]
+    isPreWar
+      ? [
+          ['usn_independence', '遊騎兵號'],
+          ['usn_baltimore', '威奇托'],
+          ['usn_fletcher', '拉菲'],
+          ['usn_gato', '貓鯊號'],
+        ]
+      : [
+          ['usn_iowa', '愛荷華號'],
+          ['usn_independence', '遊騎兵號'],
+          ['usn_baltimore', '威奇托'],
+          ['usn_fletcher', '拉菲'],
+          ['usn_gato', '貓鯊號'],
+        ]
   );
 
   // ================= RN (ROYAL NAVY) FLEETS =================
@@ -425,6 +518,13 @@ export function createInitialGameState(
           ['rn_county', '諾福克'],
           ['rn_tribal', '哥薩克'],
         ]
+      : isPreWar
+      ? [
+          ['rn_kgv', '胡德號'],
+          ['rn_illustrious', '皇家方舟'],
+          ['rn_county', '諾福克'],
+          ['rn_tribal', '哥薩克'],
+        ]
       : [
           ['rn_kgv', '喬治五世'],
           ['rn_kgv', '胡德號'],
@@ -439,13 +539,20 @@ export function createInitialGameState(
     'RN',
     'alexandria',
     'cunningham',
-    [
-      ['rn_kgv', '厭戰號'],
-      ['rn_illustrious', '勝利號'],
-      ['rn_county', '薩福克'],
-      ['rn_tribal', '傑維斯'],
-      ['rn_tclass', '海神號'],
-    ]
+    isPreWar
+      ? [
+          ['rn_kgv', '厭戰號'],
+          ['rn_county', '薩福克'],
+          ['rn_tribal', '傑維斯'],
+          ['rn_tclass', '海神號'],
+        ]
+      : [
+          ['rn_kgv', '厭戰號'],
+          ['rn_illustrious', '勝利號'],
+          ['rn_county', '薩福克'],
+          ['rn_tribal', '傑維斯'],
+          ['rn_tclass', '海神號'],
+        ]
   );
   addFleet(
     'rn_f3',
@@ -453,13 +560,19 @@ export function createInitialGameState(
     'RN',
     isMidway || isAlt ? 'colombo' : 'singapore',
     'somerville',
-    [
-      ['rn_kgv', '威爾斯親王'],
-      ['rn_illustrious', '不屈號'],
-      ['rn_county', '多塞特郡'],
-      ['rn_tribal', '部族號'],
-      ['rn_ao', '波浪號'],
-    ]
+    isPreWar
+      ? [
+          ['rn_county', '多塞特郡'],
+          ['rn_tribal', '部族號'],
+          ['rn_ao', '波浪號'],
+        ]
+      : [
+          ['rn_kgv', '威爾斯親王'],
+          ['rn_illustrious', '不屈號'],
+          ['rn_county', '多塞特郡'],
+          ['rn_tribal', '部族號'],
+          ['rn_ao', '波浪號'],
+        ]
   );
 
   addFleet('ussr_f1', '北方艦隊', 'USSR', 'murmansk', 'golovko', [
@@ -485,7 +598,7 @@ export function createInitialGameState(
     'roc_f1',
     '東南第一艦隊',
     'ROC',
-    'fuzhou',
+    isPreWar ? 'shanghai' : 'fuzhou',
     'chen_shaokuan',
     isAlt
       ? [
@@ -494,6 +607,13 @@ export function createInitialGameState(
           ['roc_chongqing', '重慶號'],
           ['roc_fujian', '福建號'],
           ['roc_qianlong_ss', '潛龍一號'],
+        ]
+      : isPreWar
+      ? [
+          ['roc_ninghai', '寧海號'],
+          ['roc_ninghai', '平海號'],
+          ['roc_fujian', '福建號'],
+          ['roc_yongfeng', '永豐號'],
         ]
       : [
           ['roc_chongqing', '重慶號'],
@@ -504,6 +624,51 @@ export function createInitialGameState(
         ]
   );
 
+  // ================= FRA (FRANCE & EUROPEAN ALLIES) FLEETS =================
+  addFleet(
+    'fra_f1',
+    '法蘭西大西洋艦隊',
+    'FRA',
+    isPreWar ? 'brest' : 'noumea',
+    isPreWar || isAlt ? 'darlan' : 'muselier',
+    isAlt
+      ? [
+          ['fra_alsace', '阿爾薩斯號'],
+          ['fra_richelieu', '黎塞留號'],
+          ['fra_bearn', '貝亞恩號'],
+          ['fra_algerie', '阿爾及利亞號'],
+          ['fra_surcouf_heavy', '新絮庫夫號'],
+        ]
+      : isPreWar
+      ? [
+          ['fra_dunkerque', '敦克爾克號'],
+          ['fra_bearn', '貝亞恩號'],
+          ['fra_algerie', '阿爾及利亞號'],
+          ['fra_glorie', '光榮號'],
+          ['fra_fantasque', '空想號'],
+        ]
+      : [
+          ['fra_richelieu', '黎塞留號'],
+          ['fra_bearn', '貝亞恩號'],
+          ['fra_algerie', '阿爾及利亞號'],
+          ['fra_fantasque', '空想號'],
+          ['fra_surcouf', '絮庫夫號'],
+        ]
+  );
+  addFleet(
+    'fra_f2',
+    '歐陸盟軍遠征艦隊',
+    'FRA',
+    isMidway || isAlt ? 'noumea' : 'balikpapan',
+    'helfrich',
+    [
+      ['fra_glorie', '德魯伊特號'],
+      ['fra_glorie', '爪哇號'],
+      ['fra_fantasque', '閃電號'],
+      ['fra_surcouf', '絮庫夫二號'],
+    ]
+  );
+
   const baseTech = isAlt
     ? ['radar_1', 'radar_2', 'air_1', 'air_2', 'ord_1', 'ord_2', 'ord_3']
     : isMidway
@@ -511,13 +676,20 @@ export function createInitialGameState(
     : [];
 
   const opTargets: Record<Faction, string> = {
-    IJN: scenarioId === 'tora_1941' ? 'singapore' : scenarioId === 'midway_1942' ? 'midway' : 'pearl_harbor',
-    KMS: scenarioId === 'tora_1941' ? 'gibraltar' : 'scapa_flow',
-    RM: scenarioId === 'tora_1941' ? 'alexandria' : 'gibraltar',
-    USN: scenarioId === 'tora_1941' ? 'truk' : 'saipan',
-    USSR: 'narvik',
-    RN: scenarioId === 'tora_1941' ? 'taranto' : 'brest',
-    ROC: scenarioId === 'tora_1941' ? 'shanghai' : 'takao',
+    IJN: isPreWar
+      ? 'shanghai'
+      : scenarioId === 'tora_1941'
+      ? 'singapore'
+      : scenarioId === 'midway_1942'
+      ? 'midway'
+      : 'pearl_harbor',
+    KMS: isPreWar ? 'warsaw' : scenarioId === 'tora_1941' ? 'gibraltar' : 'scapa_flow',
+    RM: isPreWar || scenarioId === 'tora_1941' ? 'alexandria' : 'gibraltar',
+    USN: isPreWar || scenarioId === 'tora_1941' ? 'truk' : 'saipan',
+    USSR: isPreWar ? 'kiel' : 'narvik',
+    RN: isPreWar ? 'kiel' : scenarioId === 'tora_1941' ? 'taranto' : 'brest',
+    ROC: isPreWar ? 'dalian' : scenarioId === 'tora_1941' ? 'shanghai' : 'takao',
+    FRA: isPreWar ? 'kiel' : scenarioId === 'tora_1941' ? 'dakar' : 'brest',
   };
 
   const factions = {} as Record<Faction, FactionState>;
@@ -527,9 +699,11 @@ export function createInitialGameState(
       faction: fac,
       resources: isAlt
         ? { funds: 13000, steel: 10500, oil: 11500, aluminum: 4800 }
+        : isPreWar
+        ? { funds: 6800, steel: 5800, oil: 6400, aluminum: 2400 }
         : { funds: 8200, steel: 7000, oil: 7800, aluminum: 3000 },
       completedTechIds:
-        fac === 'USN' || fac === 'RN'
+        !isPreWar && (fac === 'USN' || fac === 'RN')
           ? Array.from(new Set([...baseTech, 'radar_1']))
           : [...baseTech],
       activeResearch: null,
@@ -593,7 +767,7 @@ export function createInitialGameState(
   };
 
   addDivision('kms_div1', '第1裝甲師團', 'KMS', 'berlin', ['ARMOR', 'ARMOR', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
-  addDivision('kms_div2', '東線後勤運輸隊', 'KMS', 'warsaw', ['TRUCK', 'TRUCK', 'INFANTRY']);
+  addDivision('kms_div2', '東線後勤運輸隊', 'KMS', isPreWar ? 'munich' : 'warsaw', ['TRUCK', 'TRUCK', 'INFANTRY']);
   addDivision('rm_div_rome', '義大利本土主力師', 'RM', 'rome', ['ARMOR', 'INFANTRY', 'INFANTRY', 'TRUCK']);
   addDivision('rm_gar_tripoli', '利比亞裝甲守備師', 'RM', 'tripoli', ['INFANTRY', 'ARMOR', 'ARTILLERY']);
   addDivision('ussr_div1', '近衛第1機械化師團', 'USSR', 'moscow', ['ARMOR', 'INFANTRY', 'INFANTRY', 'ARTILLERY', 'TRUCK']);
@@ -615,6 +789,15 @@ export function createInitialGameState(
   addDivision('roc_div_kunming', '滇緬運輸遠征軍', 'ROC', 'kunming', ['INFANTRY', 'TRUCK', 'TRUCK']);
   addDivision('roc_div_xian', '關中防衛師', 'ROC', 'xian', ['INFANTRY', 'INFANTRY']);
   addDivision('roc_gar_fuzhou', '東南沿海守備師', 'ROC', 'fuzhou', ['INFANTRY', 'ARTILLERY']);
+  addDivision('fra_gar_noumea', '自由法國太平洋師', 'FRA', 'noumea', ['INFANTRY', 'ARTILLERY']);
+  if (isPreWar) {
+    addDivision('roc_div_beiping', '國民革命軍第29軍', 'ROC', 'beiping', ['INFANTRY', 'INFANTRY', 'ARTILLERY']);
+    addDivision('roc_div_shanghai', '淞滬警備軍', 'ROC', 'shanghai', ['INFANTRY', 'INFANTRY', 'ARTILLERY']);
+    addDivision('fra_div_brest', '法蘭西第1機械化師', 'FRA', 'brest', ['ARMOR', 'INFANTRY', 'INFANTRY', 'TRUCK']);
+    addDivision('fra_gar_warsaw', '波蘭守備師', 'FRA', 'warsaw', ['INFANTRY', 'INFANTRY', 'ARTILLERY']);
+  } else {
+    addDivision('ijn_gar_beiping', '華北方面軍', 'IJN', 'beiping', ['INFANTRY', 'INFANTRY', 'ARTILLERY']);
+  }
 
   // Attach 1 starter Transport Ship (AO) to each faction's primary task force (can carry cargo OR 1 division)
   const starterTransportMap: Array<[string, string, string]> = [
@@ -625,6 +808,7 @@ export function createInitialGameState(
     ['rn_f1', 'rn_ao', 'HMS Wave Transport'],
     ['ussr_f1', 'ussr_tanker', '莫斯科運輸艦'],
     ['roc_f1', 'roc_ao', '太康運輸艦'],
+    ['fra_f1', 'fra_ao', '塞納河運輸艦'],
   ];
   for (const [fleetId, bpId, shipName] of starterTransportMap) {
     const fl = fleets[fleetId];
@@ -658,6 +842,8 @@ export function createInitialGameState(
     ['kure', 'ijn_l2d', 12],
     ['yokosuka', 'ijn_l2d', 10],
     ['rome', 'rm_sm82', 12],
+    ['noumea', 'fra_potez650', 12],
+    ...(isPreWar ? [['brest', 'fra_potez650', 12] as [string, string, number]] : []),
   ];
   for (const [bid, modelId, count] of starterTransports) {
     const b = bases[bid];
@@ -713,7 +899,8 @@ export function createInitialGameState(
       },
     ],
     activeBattle: null,
-    selectedBaseId: FACTION_META[playerFaction].hqBaseId,
+    selectedBaseId:
+      playerFaction === 'FRA' && isPreWar ? 'brest' : FACTION_META[playerFaction].hqBaseId,
     selectedFleetId: firstPlayerFleet?.id ?? null,
     selectedDivisionId: null,
     activePanel: 'NONE',

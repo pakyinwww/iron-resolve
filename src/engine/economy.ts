@@ -168,6 +168,7 @@ const BREADBASKET_BASE_IDS = new Set([
   'rio',
   'chongqing',
   'changsha',
+  'beiping',
   'rome',
 ]);
 
@@ -263,6 +264,7 @@ export function syncFactionResourceTotals(
     RN: { steel: 0, oil: 0, aluminum: 0 },
     USSR: { steel: 0, oil: 0, aluminum: 0 },
     ROC: { steel: 0, oil: 0, aluminum: 0 },
+    FRA: { steel: 0, oil: 0, aluminum: 0 },
   };
 
   for (const base of Object.values(bases)) {

@@ -5,16 +5,20 @@ import {
   findAircraftModel,
   getAircraftStockTotal,
   getBaseAirGroupInfo,
+  getBaseAirstrikeEligibleAircraft,
+  getBaseFerryRangeInfo,
   getBaseMaxAircraft,
   getFleetAirGroupInfo,
 } from '../../data/aircraft';
 import { isPointOnLand } from './coastTiles';
 import { drawArmyDivisions, drawLandRoutes } from './landRoutes';
 import { WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
+import { getDistance } from '../../engine/pathfinding';
 import { getFleetBombardRange, isTargetInRange } from '../../engine/tacticalStrike';
 import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
-import { AirstrikeMode, Base, Fleet, isHostile, isNeutral } from '../../types/game';
+import { AircraftStock, AirstrikeMode, Base, Fleet, isHostile, isNeutral } from '../../types/game';
+import { BaseAircraftPickerModal } from './BaseAircraftPickerModal';
 import {
   buildStaticMapCanvas,
   drawAirBridges,
@@ -104,6 +108,30 @@ export const PacificMapCanvas: React.FC = () => {
     title: string;
     subtitle: string;
   } | null>(null);
+  const [pendingBaseAir, setPendingBaseAir] = useState<
+    | {
+        mode: 'BASE_AIRSTRIKE';
+        baseId: string;
+        targetKind: 'BASE' | 'FLEET';
+        targetId: string;
+        targetName: string;
+        distPx: number;
+      }
+    | {
+        mode: 'BASE_FERRY';
+        baseId: string;
+        targetBaseId: string;
+        targetName: string;
+        distPx: number;
+      }
+    | null
+  >(null);
+
+  useEffect(() => {
+    if (!tacticalTargeting) {
+      setPendingBaseAir(null);
+    }
+  }, [tacticalTargeting]);
 
   // Store latest render inputs in a ref so the 60fps animation loop stays stable
   const renderStateRef = useRef({
@@ -152,15 +180,21 @@ export const PacificMapCanvas: React.FC = () => {
       t('tactical.mapFerryLabel', { model, km }),
   };
 
-  // Cancel tactical targeting with Escape key
+  // Cancel tactical targeting (or close aircraft picker) with Escape key
   useEffect(() => {
-    if (!tacticalTargeting) return;
+    if (!tacticalTargeting && !pendingBaseAir) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cancelTacticalTargeting();
+      if (e.key === 'Escape') {
+        if (pendingBaseAir) {
+          setPendingBaseAir(null);
+        } else {
+          cancelTacticalTargeting();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [tacticalTargeting, cancelTacticalTargeting]);
+  }, [tacticalTargeting, pendingBaseAir, cancelTacticalTargeting]);
 
   // Build or rebuild cached static chart when language changes
   useEffect(() => {
@@ -315,15 +349,26 @@ export const PacificMapCanvas: React.FC = () => {
                       facSt?.customAircraftModels
                     )
                   : undefined;
-                if (ferryModel) {
+                const ferryInfo = !ferryModel
+                  ? getBaseFerryRangeInfo(
+                      tBase,
+                      techIds,
+                      facSt?.customAircraftModels,
+                      facSt?.activeCustomAircraftIds
+                    )
+                  : null;
+                const displayModel = ferryModel ?? ferryInfo?.longestRangeModel ?? undefined;
+                const radiusPx = ferryModel?.combatRadiusPx ?? ferryInfo?.maxRadiusPx ?? 0;
+                const radiusKm = ferryModel?.combatRadiusKm ?? ferryInfo?.maxRadiusKm ?? 0;
+                if (displayModel && radiusPx > 0) {
                   const modelName =
-                    st.language === 'en' ? ferryModel.englishName : ferryModel.name;
+                    st.language === 'en' ? displayModel.englishName : displayModel.name;
                   drawTacticalRangeOverlay(
                     ctx,
                     tBase,
                     'BASE_FERRY',
-                    ferryModel.combatRadiusPx,
-                    st.tacticalFerryRangeLabel(modelName, ferryModel.combatRadiusKm),
+                    radiusPx,
+                    st.tacticalFerryRangeLabel(modelName, radiusKm),
                     st.bases,
                     st.fleets,
                     st.scenarioId,
@@ -335,19 +380,24 @@ export const PacificMapCanvas: React.FC = () => {
                 const aInfo = getBaseAirGroupInfo(
                   tBase,
                   techIds,
-                  st.tacticalTargeting.airstrikeMode,
+                  'ALL',
                   facSt?.customAircraftModels,
                   facSt?.activeCustomAircraftIds
                 );
-                const modelNames = aInfo.activeBomberModels
-                  .map((m) => (st.language === 'en' ? m.englishName : m.name))
-                  .join(' / ');
+                const longestModel = aInfo.longestRangeBomberModel;
+                const modelNames = longestModel
+                  ? st.language === 'en'
+                    ? longestModel.englishName
+                    : longestModel.name
+                  : aInfo.activeBomberModels
+                      .map((m) => (st.language === 'en' ? m.englishName : m.name))
+                      .join(' / ');
                 drawTacticalRangeOverlay(
                   ctx,
                   tBase,
                   'BASE_AIRSTRIKE',
-                  aInfo.radiusPx,
-                  st.tacticalAirRangeLabel(modelNames, aInfo.radiusKm),
+                  aInfo.maxRadiusPx,
+                  st.tacticalAirRangeLabel(modelNames, aInfo.maxRadiusKm),
                   st.bases,
                   st.fleets,
                   st.scenarioId,
@@ -525,11 +575,20 @@ export const PacificMapCanvas: React.FC = () => {
         if (!tBase || targetBase.id === tBase.id || targetFaction !== tBase.faction) return '';
         if (targetBase.airfieldLevel < 1) return ` · ${t('tactical.hoverNoAirfield')}`;
         const facSt = factions[tBase.faction];
+        const techIds = facSt?.completedTechIds ?? [];
         const ferryModel = tacticalTargeting.ferryModelId
           ? findAircraftModel(tacticalTargeting.ferryModelId, facSt?.customAircraftModels)
           : undefined;
-        if (!ferryModel) return '';
-        const inRange = isTargetInRange(tBase.x, tBase.y, tx, ty, ferryModel.combatRadiusPx);
+        const radiusPx =
+          ferryModel?.combatRadiusPx ??
+          getBaseFerryRangeInfo(
+            tBase,
+            techIds,
+            facSt?.customAircraftModels,
+            facSt?.activeCustomAircraftIds
+          ).maxRadiusPx;
+        if (radiusPx <= 0) return '';
+        const inRange = isTargetInRange(tBase.x, tBase.y, tx, ty, radiusPx);
         if (!inRange) return ` · ${t('tactical.hoverOutOfRange')}`;
         const room = Math.max(
           0,
@@ -548,10 +607,10 @@ export const PacificMapCanvas: React.FC = () => {
         const radiusPx = getBaseAirGroupInfo(
           tBase,
           techIds,
-          tacticalTargeting.airstrikeMode,
+          'ALL',
           facSt?.customAircraftModels,
           facSt?.activeCustomAircraftIds
-        ).radiusPx;
+        ).maxRadiusPx;
         const inRange = isTargetInRange(tBase.x, tBase.y, tx, ty, radiusPx);
         return inRange
           ? ` · ${t('tactical.hoverInRangeAirstrike')}`
@@ -661,14 +720,84 @@ export const PacificMapCanvas: React.FC = () => {
     setDragging(false);
     if (!dragStartRef.current.moved) {
       if (tacticalTargeting && e.button === 0) {
+        if (pendingBaseAir) return;
         const hit = findHit(e.clientX, e.clientY);
         if (tacticalTargeting.type === 'BASE_FERRY') {
           if (
             hit.base &&
             hit.base.faction === playerFaction &&
-            hit.base.id !== tacticalTargeting.baseId
+            hit.base.id !== tacticalTargeting.baseId &&
+            hit.base.airfieldLevel >= 1 &&
+            tacticalTargeting.baseId
           ) {
-            executeTacticalStrike('BASE', hit.base.id);
+            const originBase = bases[tacticalTargeting.baseId];
+            if (!originBase) return;
+            const room = Math.max(
+              0,
+              getBaseMaxAircraft(hit.base) - getAircraftStockTotal(hit.base.aircraftStock)
+            );
+            if (room <= 0) return;
+            if (tacticalTargeting.ferryModelId) {
+              executeTacticalStrike('BASE', hit.base.id);
+              return;
+            }
+            const facSt = factions[originBase.faction];
+            const techIds = facSt?.completedTechIds ?? [];
+            const ferryInfo = getBaseFerryRangeInfo(
+              originBase,
+              techIds,
+              facSt?.customAircraftModels,
+              facSt?.activeCustomAircraftIds
+            );
+            const distPx = getDistance(originBase.x, originBase.y, hit.base.x, hit.base.y);
+            if (distPx <= ferryInfo.maxRadiusPx) {
+              setPendingBaseAir({
+                mode: 'BASE_FERRY',
+                baseId: originBase.id,
+                targetBaseId: hit.base.id,
+                targetName: getBaseName(hit.base),
+                distPx,
+              });
+            }
+          }
+          return;
+        }
+        if (tacticalTargeting.type === 'BASE_AIRSTRIKE') {
+          const originBase = tacticalTargeting.baseId ? bases[tacticalTargeting.baseId] : null;
+          if (!originBase) return;
+          const facSt = factions[originBase.faction];
+          const techIds = facSt?.completedTechIds ?? [];
+          const aInfo = getBaseAirGroupInfo(
+            originBase,
+            techIds,
+            'ALL',
+            facSt?.customAircraftModels,
+            facSt?.activeCustomAircraftIds
+          );
+          if (hit.fleet && isHostile(playerFaction, hit.fleet.faction, scenarioId)) {
+            const distPx = getDistance(originBase.x, originBase.y, hit.fleet.x, hit.fleet.y);
+            if (distPx <= aInfo.maxRadiusPx) {
+              setPendingBaseAir({
+                mode: 'BASE_AIRSTRIKE',
+                baseId: originBase.id,
+                targetKind: 'FLEET',
+                targetId: hit.fleet.id,
+                targetName: getFleetName(hit.fleet),
+                distPx,
+              });
+            }
+          } else if (hit.base && isHostile(playerFaction, hit.base.faction, scenarioId)) {
+            const distPx = getDistance(originBase.x, originBase.y, hit.base.x, hit.base.y);
+            if (distPx <= aInfo.maxRadiusPx) {
+              setPendingBaseAir({
+                mode: 'BASE_AIRSTRIKE',
+                baseId: originBase.id,
+                targetKind: 'BASE',
+                targetId: hit.base.id,
+                targetName: getBaseName(hit.base),
+                distPx,
+              });
+            }
           }
           return;
         }
@@ -800,6 +929,15 @@ export const PacificMapCanvas: React.FC = () => {
             isFerry && tacticalTargeting.ferryModelId
               ? findAircraftModel(tacticalTargeting.ferryModelId, facSt?.customAircraftModels)
               : undefined;
+          const ferryInfo =
+            isFerry && !ferryModel
+              ? getBaseFerryRangeInfo(
+                  tBase,
+                  techIds,
+                  facSt?.customAircraftModels,
+                  facSt?.activeCustomAircraftIds
+                )
+              : null;
           const availFerry =
             isFerry && tacticalTargeting.ferryModelId
               ? (tBase.aircraftStock?.[tacticalTargeting.ferryModelId] ?? 0)
@@ -812,7 +950,7 @@ export const PacificMapCanvas: React.FC = () => {
             ? getBaseAirGroupInfo(
                 tBase,
                 techIds,
-                tacticalTargeting.airstrikeMode,
+                'ALL',
                 facSt?.customAircraftModels,
                 facSt?.activeCustomAircraftIds
               )
@@ -835,55 +973,23 @@ export const PacificMapCanvas: React.FC = () => {
                 <Plane className={`h-4 w-4 ${isFerry ? 'text-[#34d399]' : 'text-[#38bdf8]'}`} />
                 <span className={isFerry ? 'text-[#a7f3d0]' : 'text-[#bae6fd]'}>
                   {isFerry
-                    ? t('tactical.bannerBaseFerry', {
-                        base: getBaseName(tBase),
-                        model: ferryModelName,
-                        count: ferryCount,
-                        km: ferryModel?.combatRadiusKm ?? 0,
-                      })
+                    ? ferryModel
+                      ? t('tactical.bannerBaseFerry', {
+                          base: getBaseName(tBase),
+                          model: ferryModelName,
+                          count: ferryCount,
+                          km: ferryModel.combatRadiusKm,
+                        })
+                      : t('tactical.bannerBaseFerryMax', {
+                          base: getBaseName(tBase),
+                          km: ferryInfo?.maxRadiusKm ?? 0,
+                        })
                     : t('tactical.bannerBaseAirstrike', {
                         base: getBaseName(tBase),
-                        km: aInfo?.radiusKm ?? 0,
+                        km: aInfo?.maxRadiusKm ?? 0,
                       })}
                 </span>
               </div>
-
-              {!isFerry && aInfo && (
-                <div className="flex items-center gap-1 border-l border-[#c5a059]/35 pl-2.5">
-                  {(
-                    [
-                      {
-                        id: 'ALL',
-                        label: t('tactical.airModeAll'),
-                        count: aInfo.diveBombers + aInfo.torpedoBombers,
-                      },
-                      {
-                        id: 'DIVE_BOMBER',
-                        label: t('tactical.airModeDive'),
-                        count: aInfo.diveBombers,
-                      },
-                      {
-                        id: 'TORPEDO_BOMBER',
-                        label: t('tactical.airModeTorpedo'),
-                        count: aInfo.torpedoBombers,
-                      },
-                    ] as Array<{ id: AirstrikeMode; label: string; count: number }>
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      disabled={opt.count === 0}
-                      onClick={() => setTacticalAirstrikeMode(opt.id)}
-                      className={`rounded px-2 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-35 ${
-                        tacticalTargeting.airstrikeMode === opt.id
-                          ? 'bg-[#0284c7] text-white'
-                          : 'bg-white/10 text-[#cbd5e1] hover:bg-white/20'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              )}
 
               <button
                 onClick={cancelTacticalTargeting}
@@ -983,6 +1089,71 @@ export const PacificMapCanvas: React.FC = () => {
               {t('tactical.cancelBtn')}
             </button>
           </div>
+        );
+      })()}
+
+      {/* Base Airstrike / Ferry Post-Click Aircraft Picker Modal */}
+      {pendingBaseAir && (() => {
+        const originBase = bases[pendingBaseAir.baseId];
+        if (!originBase) return null;
+        const facSt = factions[originBase.faction];
+        const techIds = facSt?.completedTechIds ?? [];
+
+        if (pendingBaseAir.mode === 'BASE_AIRSTRIKE') {
+          const entries = getBaseAirstrikeEligibleAircraft(
+            originBase,
+            techIds,
+            pendingBaseAir.distPx,
+            facSt?.customAircraftModels,
+            facSt?.activeCustomAircraftIds
+          );
+          return (
+            <BaseAircraftPickerModal
+              mode="BASE_AIRSTRIKE"
+              originName={getBaseName(originBase)}
+              targetName={pendingBaseAir.targetName}
+              entries={entries}
+              onConfirm={(selectedStock: AircraftStock) => {
+                executeTacticalStrike(
+                  pendingBaseAir.targetKind,
+                  pendingBaseAir.targetId,
+                  selectedStock
+                );
+                setPendingBaseAir(null);
+              }}
+              onCancel={() => setPendingBaseAir(null)}
+            />
+          );
+        }
+
+        const destBase = bases[pendingBaseAir.targetBaseId];
+        if (!destBase) return null;
+        const destRoom = Math.max(
+          0,
+          getBaseMaxAircraft(destBase) - getAircraftStockTotal(destBase.aircraftStock)
+        );
+        const ferryEligible = getBaseFerryRangeInfo(
+          originBase,
+          techIds,
+          facSt?.customAircraftModels,
+          facSt?.activeCustomAircraftIds,
+          pendingBaseAir.distPx
+        ).entries;
+
+        return (
+          <BaseAircraftPickerModal
+            mode="BASE_FERRY"
+            originName={getBaseName(originBase)}
+            targetName={pendingBaseAir.targetName}
+            entries={ferryEligible}
+            destRoom={destRoom}
+            originFuel={originBase.fuel}
+            onConfirm={(selectedStock: AircraftStock) => {
+              executeTacticalStrike('BASE', pendingBaseAir.targetBaseId, selectedStock);
+              setPendingBaseAir(null);
+            }}
+            onCancel={() => setPendingBaseAir(null)}
+          />
         );
       })()}
 

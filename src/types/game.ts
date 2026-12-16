@@ -1,8 +1,8 @@
-export type Faction = 'IJN' | 'KMS' | 'RM' | 'USN' | 'RN' | 'USSR' | 'ROC';
+export type Faction = 'IJN' | 'KMS' | 'RM' | 'USN' | 'RN' | 'USSR' | 'ROC' | 'FRA';
 
 export type Alliance = 'AXIS' | 'ALLIES';
 
-export const ALL_FACTIONS: Faction[] = ['IJN', 'KMS', 'RM', 'USN', 'RN', 'USSR', 'ROC'];
+export const ALL_FACTIONS: Faction[] = ['IJN', 'KMS', 'RM', 'USN', 'RN', 'USSR', 'ROC', 'FRA'];
 
 export function getAlliance(faction: Faction): Alliance {
   return faction === 'IJN' || faction === 'KMS' || faction === 'RM' ? 'AXIS' : 'ALLIES';
@@ -91,6 +91,15 @@ export const FACTION_META: Record<
     color: '#0891b2',
     badgeBg: '#0e7490',
     flagLabel: '青天白日旗',
+  },
+  FRA: {
+    name: '法蘭西與歐陸同盟',
+    shortName: '歐陸盟軍',
+    hqBaseId: 'noumea',
+    alliance: 'ALLIES',
+    color: '#4f46e5',
+    badgeBg: '#3730a3',
+    flagLabel: '藍白紅三色旗',
   },
 };
 

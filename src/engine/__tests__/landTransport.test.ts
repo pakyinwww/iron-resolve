@@ -86,6 +86,13 @@ describe('land transport', () => {
     const route = findLandRoute(initial.bases, 'san_francisco', 'new_york', 'USN', initial.landLineStates);
     expect(route).toEqual(['san_francisco', 'denver', 'chicago', 'new_york']);
 
+    // Pathfinding in East Asia: Mukden -> Beiping -> Shanghai (1941 IJN) & Xi'an -> Beiping -> Shanghai (1937 ROC)
+    const ijnRoute = findLandRoute(initial.bases, 'mukden', 'shanghai', 'IJN', initial.landLineStates);
+    expect(ijnRoute).toEqual(['mukden', 'beiping', 'shanghai']);
+    const preWar = createInitialGameState('marco_polo_1937', 'ROC');
+    const rocRoute = findLandRoute(preWar.bases, 'xian', 'shanghai', 'ROC', preWar.landLineStates);
+    expect(rocRoute).toEqual(['xian', 'beiping', 'shanghai']);
+
     // Upgrade railway on sf_denver (PLATEAU, initial Lv.1 -> Lv.2)
     const line = LAND_LINES.find((l) => l.id === 'sf_denver')!;
     const daysBefore = getEffectiveLineDays(line, 1);

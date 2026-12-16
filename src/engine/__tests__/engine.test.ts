@@ -12,11 +12,11 @@ import { findSeaRoute, getDistance } from '../pathfinding';
 import { advanceOneDay } from '../simulation';
 
 describe('IRON RESOLVE Global World Engine', () => {
-  it('initializes all 3 scenarios for all 7 global powers with 67 world bases (48 ports + 19 inland)', () => {
+  it('initializes all 4 scenarios for all 7 global powers with 68 world bases (48 ports + 20 inland)', () => {
     for (const sc of SCENARIOS) {
       for (const fac of ALL_FACTIONS) {
         const state = createInitialGameState(sc.id, fac);
-        expect(Object.keys(state.bases)).toHaveLength(67);
+        expect(Object.keys(state.bases)).toHaveLength(68);
         expect(Object.keys(state.fleets).length).toBeGreaterThanOrEqual(15);
         expect(Object.keys(state.ships).length).toBeGreaterThanOrEqual(60);
         expect(state.factions[fac].resources.funds).toBeGreaterThan(0);
@@ -148,7 +148,9 @@ describe('Soviet campaigns', () => {
   it.each(SCENARIOS)('applies naval relations in $id', (scenario) => {
     const state = createInitialGameState(scenario.id, 'USSR');
     expect(state.selectedBaseId).toBe('murmansk');
-    expect(state.factions.USSR.currentOperation?.targetBaseId).toBe('narvik');
+    expect(state.factions.USSR.currentOperation?.targetBaseId).toBe(
+      scenario.id === 'marco_polo_1937' ? 'kiel' : 'narvik'
+    );
     expect(Object.values(state.ships).some((ship) => ship.blueprintId === 'ussr_sovetsky'))
       .toBe(scenario.isAltHistory);
     useGameStore.setState(state);
@@ -163,11 +165,12 @@ describe('Soviet campaigns', () => {
     expect(Boolean(next.activeBattle)).toBe(scenario.isAltHistory);
   });
 
-  it('requires Murmansk and Chongqing for Axis victory, and Taranto for Allied victory', () => {
+  it('requires Murmansk, Chongqing, and Noumea for Axis victory, and Taranto for Allied victory', () => {
     const state = createInitialGameState('tora_1941', 'USSR');
     state.bases.scapa_flow.faction = 'KMS';
     state.bases.san_francisco.faction = 'IJN';
     state.bases.chongqing.faction = 'IJN';
+    state.bases.noumea.faction = 'IJN';
     state.activeBattle = initiateBattle(state, 'kms_f1', 'ussr_f1', 'murmansk');
     expect(applyBattleResult(state).winner).toBeNull();
     state.activeBattle.baseCaptured = true;
@@ -197,9 +200,50 @@ describe('Soviet campaigns', () => {
       expect(rocState.bases.changsha.faction).toBe('ROC');
       expect(rocState.bases.xian.faction).toBe('ROC');
       expect(rocState.bases.fuzhou.faction).toBe('ROC');
+      expect(rocState.bases.beiping.faction).toBe(sc.id === 'marco_polo_1937' ? 'ROC' : 'IJN');
       expect(rocState.fleets.roc_f1.faction).toBe('ROC');
       expect(rocState.divisions.roc_div_chongqing.faction).toBe('ROC');
       expect(Object.values(rocState.ships).some((s) => s.blueprintId === 'roc_kunlun')).toBe(sc.isAltHistory);
+
+      const fraState = createInitialGameState(sc.id, 'FRA');
+      expect(fraState.bases.noumea.faction).toBe('FRA');
+      expect(fraState.fleets.fra_f1.faction).toBe('FRA');
+      expect(fraState.fleets.fra_f2.faction).toBe('FRA');
+      expect(fraState.divisions.fra_gar_noumea.faction).toBe('FRA');
+      expect(Object.values(fraState.ships).some((s) => s.blueprintId === 'fra_alsace')).toBe(sc.isAltHistory);
+    }
+  });
+
+  it('initializes 1937.06 pre-war Marco Polo Bridge scenario with historical territory, zero tech, and pre-war fleets', () => {
+    const state = createInitialGameState('marco_polo_1937', 'ROC');
+    expect(state.startDate).toEqual({ year: 1937, month: 6, day: 1 });
+    expect(state.bases.shanghai.faction).toBe('ROC');
+    expect(state.bases.beiping.faction).toBe('ROC');
+    expect(state.bases.mukden.faction).toBe('IJN');
+    expect(state.bases.harbin.faction).toBe('IJN');
+    expect(state.bases.dalian.faction).toBe('IJN');
+    expect(state.bases.brest.faction).toBe('FRA');
+    expect(state.bases.bergen.faction).toBe('FRA');
+    expect(state.bases.narvik.faction).toBe('FRA');
+    expect(state.bases.warsaw.faction).toBe('FRA');
+    expect(state.bases.dakar.faction).toBe('FRA');
+    expect(state.bases.noumea.faction).toBe('FRA');
+    expect(state.bases.balikpapan.faction).toBe('FRA');
+
+    for (const fac of ALL_FACTIONS) {
+      expect(state.factions[fac].completedTechIds).toEqual([]);
+    }
+    const blueprints = new Set(Object.values(state.ships).map((s) => s.blueprintId));
+    expect(blueprints.has('ijn_yamato')).toBe(false);
+    expect(blueprints.has('usn_iowa')).toBe(false);
+    expect(blueprints.has('usn_essex')).toBe(false);
+    expect(blueprints.has('rm_littorio')).toBe(false);
+
+    for (const fleet of Object.values(state.fleets)) {
+      expect(state.bases[fleet.baseId!].faction).toBe(fleet.faction);
+    }
+    for (const div of Object.values(state.divisions)) {
+      expect(state.bases[div.baseId!].faction).toBe(div.faction);
     }
   });
 

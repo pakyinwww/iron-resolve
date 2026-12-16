@@ -30,6 +30,7 @@ import {
   findAircraftModel,
   getAircraftStockTotal,
   getBaseAirGroupInfo,
+  getBaseFerryRangeInfo,
   getFleetAirGroupInfo,
   getFleetCombatAircraftStock,
   getFleetTransportAircraftCapacity,
@@ -323,13 +324,7 @@ const BasePanel: React.FC = () => {
   const tacticalTargeting = useGameStore((s) => s.tacticalTargeting);
   const startBaseAirstrikeTargeting = useGameStore((s) => s.startBaseAirstrikeTargeting);
   const startBaseFerryTargeting = useGameStore((s) => s.startBaseFerryTargeting);
-  const setBaseFerryParams = useGameStore((s) => s.setBaseFerryParams);
-  const setTacticalAirstrikeMode = useGameStore((s) => s.setTacticalAirstrikeMode);
   const cancelTacticalTargeting = useGameStore((s) => s.cancelTacticalTargeting);
-
-  const [preferredAirMode, setPreferredAirMode] = useState<AirstrikeMode>('ALL');
-  const [selectedFerryModelId, setSelectedFerryModelId] = useState<string>('');
-  const [ferryAmountMode, setFerryAmountMode] = useState<'TEN' | 'ALL'>('ALL');
 
   const base = selectedBaseId ? bases[selectedBaseId] : null;
   if (!base) return <BaseListView />;
@@ -536,92 +531,38 @@ const BasePanel: React.FC = () => {
 
       {/* Base Air Corps Operations (Airstrike & Map Ferry) */}
       {isFriendly && (() => {
-        const isEn = i18n.language === 'en';
         const completedTechIds = pf.completedTechIds ?? [];
         const isThisBaseTargeting = tacticalTargeting?.baseId === base.id;
         const isBaseAirActive = isThisBaseTargeting && tacticalTargeting.type === 'BASE_AIRSTRIKE';
         const isBaseFerryActive = isThisBaseTargeting && tacticalTargeting.type === 'BASE_FERRY';
-        const activeAirMode: AirstrikeMode = isBaseAirActive
-          ? tacticalTargeting.airstrikeMode
-          : preferredAirMode;
 
         const baseAirInfo = getBaseAirGroupInfo(
           base,
           completedTechIds,
-          activeAirMode,
+          'ALL',
           pf.customAircraftModels,
           pf.activeCustomAircraftIds
         );
+        const ferryRangeInfo = getBaseFerryRangeInfo(
+          base,
+          completedTechIds,
+          pf.customAircraftModels,
+          pf.activeCustomAircraftIds
+        );
+
         const airUsedToday = base.lastAirstrikeDay === dayCount;
-        const hasAnyBombers = baseAirInfo.diveBombers + baseAirInfo.torpedoBombers > 0;
+        const hasAnyBombers = baseAirInfo.strikeBombers > 0;
         const hasEnoughAmmo = base.ammo >= BASE_AIRSTRIKE_AMMO_COST;
         const hasEnoughFuel = base.fuel >= BASE_AIRSTRIKE_FUEL_COST;
         const canBaseAirstrike =
           base.airfieldLevel >= 1 &&
-          baseAirInfo.strikeBombers > 0 &&
+          hasAnyBombers &&
           hasEnoughAmmo &&
           hasEnoughFuel &&
           !airUsedToday;
 
-        const hangarEntries = Object.entries(base.aircraftStock ?? {})
-          .filter(([, cnt]) => cnt > 0)
-          .map(([mid, cnt]) => ({
-            mid,
-            cnt,
-            model: findAircraftModel(mid, pf.customAircraftModels),
-          }))
-          .filter((e) => Boolean(e.model) && e.model!.role !== 'SEAPLANE');
-
-        const activeFerryModelId =
-          hangarEntries.some((e) => e.mid === selectedFerryModelId)
-            ? selectedFerryModelId
-            : (hangarEntries[0]?.mid ?? '');
-        const activeFerryEntry = hangarEntries.find((e) => e.mid === activeFerryModelId);
-        const desiredFerryCount = activeFerryEntry
-          ? ferryAmountMode === 'TEN'
-            ? Math.min(10, activeFerryEntry.cnt)
-            : activeFerryEntry.cnt
-          : 0;
         const canBaseFerry =
-          base.airfieldLevel >= 1 && Boolean(activeFerryEntry) && base.fuel >= 2;
-
-        const handleAirModeChange = (nextMode: AirstrikeMode) => {
-          setPreferredAirMode(nextMode);
-          if (isBaseAirActive) {
-            setTacticalAirstrikeMode(nextMode);
-          }
-        };
-
-        const handleFerryModelChange = (nextModelId: string) => {
-          setSelectedFerryModelId(nextModelId);
-          if (isBaseFerryActive) {
-            const entry = hangarEntries.find((e) => e.mid === nextModelId);
-            const cnt = entry
-              ? ferryAmountMode === 'TEN'
-                ? Math.min(10, entry.cnt)
-                : entry.cnt
-              : 0;
-            setBaseFerryParams(nextModelId, cnt);
-          }
-        };
-
-        const handleFerryAmountChange = (nextMode: 'TEN' | 'ALL') => {
-          setFerryAmountMode(nextMode);
-          if (isBaseFerryActive && activeFerryEntry) {
-            const cnt =
-              nextMode === 'TEN'
-                ? Math.min(10, activeFerryEntry.cnt)
-                : activeFerryEntry.cnt;
-            setBaseFerryParams(activeFerryEntry.mid, cnt);
-          }
-        };
-
-        const roleLabel = (role: string) =>
-          role === 'FIGHTER'
-            ? t('panels.hangar.roleFighter')
-            : role === 'DIVE_BOMBER'
-              ? t('panels.hangar.roleDive')
-              : t('panels.hangar.roleTorpedo');
+          base.airfieldLevel >= 1 && ferryRangeInfo.totalPlanes > 0 && base.fuel >= 2;
 
         return (
           <div className="rounded border border-[#2d6a9f]/55 bg-[#f4f9fd] p-3 shadow-sm">
@@ -642,7 +583,7 @@ const BasePanel: React.FC = () => {
                 onClick={() =>
                   isBaseAirActive
                     ? cancelTacticalTargeting()
-                    : startBaseAirstrikeTargeting(base.id, activeAirMode)
+                    : startBaseAirstrikeTargeting(base.id, 'ALL')
                 }
                 className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                   isBaseAirActive
@@ -667,7 +608,7 @@ const BasePanel: React.FC = () => {
                           ? t('tactical.noAmmo')
                           : !hasEnoughFuel
                             ? t('tactical.noFuel')
-                            : t('tactical.radiusKm', { km: baseAirInfo.radiusKm })}
+                            : t('tactical.radiusKm', { km: baseAirInfo.maxRadiusKm })}
                 </span>
               </button>
 
@@ -677,8 +618,7 @@ const BasePanel: React.FC = () => {
                 onClick={() =>
                   isBaseFerryActive
                     ? cancelTacticalTargeting()
-                    : activeFerryEntry &&
-                      startBaseFerryTargeting(base.id, activeFerryEntry.mid, desiredFerryCount)
+                    : startBaseFerryTargeting(base.id)
                 }
                 className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
                   isBaseFerryActive
@@ -695,107 +635,20 @@ const BasePanel: React.FC = () => {
                 <span className="mt-0.5 font-mono text-[10px] font-normal opacity-90">
                   {base.airfieldLevel < 1
                     ? t('tactical.noAirfield')
-                    : !activeFerryEntry
+                    : ferryRangeInfo.totalPlanes <= 0
                       ? t('tactical.noBasePlanes')
                       : base.fuel < 2
                         ? t('tactical.noFuel')
                         : t('tactical.radiusKm', {
-                            km: activeFerryEntry.model!.combatRadiusKm,
+                            km: ferryRangeInfo.maxRadiusKm,
                           })}
                 </span>
               </button>
             </div>
 
-            {/* Airstrike Mode Selector */}
-            {hasAnyBombers && (
-              <div className="mt-2 rounded border border-[#2d6a9f]/30 bg-white/80 p-2 text-[10px] text-[#102136]">
-                <div className="mb-1 flex items-center justify-between font-bold text-[#163a5c]">
-                  <span>{t('tactical.baseAirRadiusTitle')}</span>
-                  <span className="font-mono text-[#0369a1]">
-                    {t('tactical.radiusKm', { km: baseAirInfo.radiusKm })}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      {
-                        id: 'ALL',
-                        label: t('tactical.airModeAll'),
-                        count: baseAirInfo.diveBombers + baseAirInfo.torpedoBombers,
-                      },
-                      {
-                        id: 'DIVE_BOMBER',
-                        label: t('tactical.airModeDive'),
-                        count: baseAirInfo.diveBombers,
-                      },
-                      {
-                        id: 'TORPEDO_BOMBER',
-                        label: t('tactical.airModeTorpedo'),
-                        count: baseAirInfo.torpedoBombers,
-                      },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={opt.count === 0}
-                      onClick={() => handleAirModeChange(opt.id)}
-                      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-40 ${
-                        activeAirMode === opt.id
-                          ? 'border-[#0369a1] bg-[#0369a1] text-white'
-                          : 'border-[#2d6a9f]/40 bg-white text-[#163a5c] hover:bg-[#dbeafe]'
-                      }`}
-                    >
-                      {opt.label} ({opt.count})
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Map Ferry Aircraft Selector */}
-            {hangarEntries.length > 0 && (
-              <div className="mt-2 rounded border border-[#10b981]/35 bg-[#ecfdf5] p-2 text-[10px] text-[#064e3b]">
-                <div className="mb-1 flex items-center justify-between font-bold">
-                  <span>{t('tactical.baseFerrySelectTitle')}</span>
-                  <div className="flex gap-1">
-                    <button
-                      type="button"
-                      onClick={() => handleFerryAmountChange('TEN')}
-                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
-                        ferryAmountMode === 'TEN'
-                          ? 'bg-[#047857] text-white'
-                          : 'bg-white text-[#065f46] border border-[#10b981]/40'
-                      }`}
-                    >
-                      {t('panels.hangar.ferryTenBtn')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleFerryAmountChange('ALL')}
-                      className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
-                        ferryAmountMode === 'ALL'
-                          ? 'bg-[#047857] text-white'
-                          : 'bg-white text-[#065f46] border border-[#10b981]/40'
-                      }`}
-                    >
-                      {t('panels.hangar.ferryAllBtn')}
-                    </button>
-                  </div>
-                </div>
-                <select
-                  value={activeFerryModelId}
-                  onChange={(e) => handleFerryModelChange(e.target.value)}
-                  className="w-full rounded border border-[#10b981]/50 bg-white px-2 py-1 text-[10px] text-[#102136]"
-                >
-                  {hangarEntries.map((e) => (
-                    <option key={e.mid} value={e.mid}>
-                      [{roleLabel(e.model!.role)}]{' '}
-                      {isEn ? e.model!.englishName : e.model!.name} ({e.cnt}) ·{' '}
-                      {e.model!.combatRadiusKm}km
-                    </option>
-                  ))}
-                </select>
+            {(hasAnyBombers || ferryRangeInfo.totalPlanes > 0) && (
+              <div className="mt-2 rounded border border-[#2d6a9f]/25 bg-white/75 px-2 py-1 text-[10px] text-[#334155]">
+                {t('tactical.baseAirMaxHint')}
               </div>
             )}
           </div>

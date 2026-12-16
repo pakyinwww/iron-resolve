@@ -971,6 +971,7 @@ function runStrategicAIForFaction(state: GameState, aiFaction: Faction): GameSta
       RN: 'rn_county',
       USSR: 'ussr_kirov',
       ROC: 'roc_chongqing',
+      FRA: 'fra_algerie',
     };
     const bp = SHIP_BLUEPRINTS.find((b) => b.id === cruiserMap[aiFaction]);
     if (bp) {

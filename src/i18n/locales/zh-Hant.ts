@@ -11,7 +11,7 @@ export const zhHant = {
     eyebrow: 'WORLD WAR II GRAND STRATEGY',
     mainTitleZh: '鐵血決斷',
     mainTitleEn: 'IRON RESOLVE',
-    subtitle: '七大強權政府・67 座戰略要塞・國家總動員與海陸空大戰略',
+    subtitle: '八大強權政府・68 座戰略要塞・國家總動員與海陸空大戰略',
     selectScenario: '選擇作戰劇本',
     scenarioCount: '{{count}} 個劇本',
     selectFaction: '選擇執政國家',
@@ -55,6 +55,11 @@ export const zhHant = {
         tag: '同盟・青天白日旗',
         desc: '以重慶、長沙、昆明與福州為依託，率領抗戰大軍、飛虎航空隊與東南艦隊反攻失土。',
       },
+      FRA: {
+        title: '法蘭西與歐陸同盟',
+        tag: '同盟・三色旗',
+        desc: '1937年坐擁布雷斯特、華沙、挪威與荷屬東印度；1941年後轉為自由法國與歐陸流亡盟軍，由海外反攻歐洲。',
+      },
     },
   },
   factions: {
@@ -88,6 +93,11 @@ export const zhHant = {
       name: '中華民國政府',
       shortName: '中國政府',
       flagLabel: '青天白日旗',
+    },
+    FRA: {
+      name: '法蘭西與歐陸同盟',
+      shortName: '歐陸盟軍',
+      flagLabel: '藍白紅三色旗',
     },
   },
   shipClasses: {
@@ -916,6 +926,13 @@ export const zhHant = {
     aiShipName: '{{className}}-{{day}}號艦',
   },
   scenarios: {
+    marco_polo_1937: {
+      title: '1937.06 盧溝橋事變前夕',
+      subtitle: '全面抗戰爆發前・歐亞戰雲密布',
+      description:
+        '1937年夏，日本關東軍盤踞滿洲（奉天、哈爾濱、大連），虎視眈眈華北與上海；國民政府仍握有北平、上海與長江門戶。歐洲與太平洋尚處戰前局勢，各國尚未列裝後期超級戰艦，全球大戰一觸即發。',
+      difficultyLabel: '戰前開局',
+    },
     tora_1941: {
       title: '1941.12 全球大戰爆發',
       subtitle: '四大洋全面開戰',
@@ -1180,6 +1197,7 @@ export const zhHant = {
     harbin: { name: '哈爾濱', region: '北滿前線' },
     chicago: { name: '芝加哥', region: '美國中西部' },
     denver: { name: '丹佛', region: '洛磯山高原' },
+    beiping: { name: '北平', region: '華北平原' },
   },
   fleets: {
     ijn_f1: '第一機動艦隊',
@@ -1242,8 +1260,27 @@ export const zhHant = {
     bannerShell: '{{fleet}} 炮擊待機中（射程 {{km}} km）— 點擊圓圈內敵方艦隊開火',
     bannerShoreBombard: '{{fleet}} 岸轟待機中（射程 {{km}} km）— 點擊圓圈內敵方沿岸基地開火',
     bannerAirstrike: '{{fleet}} 空襲待機中（作戰半徑 {{km}} km）— 點擊圓圈內敵方目標發動空襲',
-    bannerBaseAirstrike: '{{base}} 基地航空隊空襲待機中（半徑 {{km}} km）— 點擊圓圈內敵方基地或艦隊',
+    bannerBaseAirstrike: '{{base}} 基地航空隊空襲待機中（最遠半徑 {{km}} km）— 點擊圓圈內敵方基地或艦隊選擇出擊飛機',
     bannerBaseFerry: '{{base}} 轉場運輸中：{{model}} ×{{count}}（航程 {{km}} km）— 點擊綠圈內己方基地',
+    bannerBaseFerryMax: '{{base}} 轉場運輸待機中（最遠航程 {{km}} km）— 點擊綠圈內己方基地選擇轉場飛機',
+    baseAirMaxHint: '作戰半徑以最遠飛機為先，點擊目標後再挑選航程足夠的飛機',
+    baseAirPicker: {
+      airstrikeTitle: '選擇基地空襲出擊飛機',
+      ferryTitle: '選擇轉場運輸飛機',
+      subtitle: '自 {{origin}} → {{target}}（僅顯示航程足夠之飛機）',
+      rangeKm: '航程 {{km}} km',
+      availCount: '庫存 {{count}} 架',
+      selectAll: '全選',
+      clearAll: '清空',
+      needBomberHint: '請至少選擇 1 架艦爆或艦攻以發動空襲',
+      needPlaneHint: '請至少選擇 1 架飛機執行轉場運輸',
+      selectedSummaryAir: '已選：攻擊機 {{bombers}} 架 · 護航戰機 {{fighters}} 架',
+      selectedSummaryFerry: '已選 {{selected}} 架 · 目的地餘位 {{room}} · 耗油 {{fuel}}/{{availFuel}}',
+      confirmAirstrike: '確認發動空襲',
+      confirmFerry: '確認轉場運輸',
+      backBtn: '返回',
+      noEligiblePlanes: '此距離內無航程足夠之可用飛機。',
+    },
     hoverInRangeShell: '【射程內・點擊炮擊】',
     hoverInRangeShoreBombard: '【射程內・點擊岸轟】',
     hoverInRangeAirstrike: '【半徑內・點擊空襲】',

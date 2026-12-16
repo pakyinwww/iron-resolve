@@ -140,12 +140,16 @@ interface GameActions {
     airstrikeMode?: AirstrikeMode
   ) => void;
   startBaseAirstrikeTargeting: (baseId: string, airstrikeMode?: AirstrikeMode) => void;
-  startBaseFerryTargeting: (baseId: string, modelId: string, count?: number) => void;
+  startBaseFerryTargeting: (baseId: string, modelId?: string, count?: number) => void;
   setBaseFerryParams: (modelId: string, count?: number) => void;
   setTacticalAirstrikeMode: (mode: AirstrikeMode) => void;
   setTacticalCustomSortie: (stock: AircraftStock | null) => void;
   cancelTacticalTargeting: () => void;
-  executeTacticalStrike: (targetKind: 'BASE' | 'FLEET', targetId: string) => boolean;
+  executeTacticalStrike: (
+    targetKind: 'BASE' | 'FLEET',
+    targetId: string,
+    overrideStock?: AircraftStock | null
+  ) => boolean;
   setFleetStandingOrder: (fleetId: string, order: StandingOrder | null) => void;
   embarkDivision: (fleetId: string, divisionId: string) => void;
   disembarkDivision: (fleetId: string, divisionId: string) => void;
@@ -175,6 +179,7 @@ interface GameActions {
   recruitBaseAircraft: (baseId: string, type: 'fighters' | 'bombers', count: number) => void;
   produceBaseAircraftModel: (baseId: string, modelId: string, count: number) => void;
   ferryBaseAircraft: (fromBaseId: string, toBaseId: string, modelId: string, count: number) => boolean;
+  ferryBaseAircraftBatch: (fromBaseId: string, toBaseId: string, stock: AircraftStock) => boolean;
   autoRefillCarrierFromBase: (fleetId: string, shipId?: string) => void;
   transferShipAircraft: (shipId: string, baseId: string, modelId: string, delta: number) => void;
   transferTransportAircraft: (fleetId: string, baseId: string, modelId: string, delta: number) => void;
@@ -528,13 +533,21 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
 
   cancelTacticalTargeting: () => set({ tacticalTargeting: null }),
 
-  executeTacticalStrike: (targetKind, targetId) => {
+  executeTacticalStrike: (targetKind, targetId, overrideStock) => {
     const state = get();
     const targeting = state.tacticalTargeting;
     if (!targeting) return false;
 
     if (targeting.type === 'BASE_FERRY') {
-      if (targetKind !== 'BASE' || !targeting.baseId || !targeting.ferryModelId) return false;
+      if (targetKind !== 'BASE' || !targeting.baseId) return false;
+      if (overrideStock) {
+        const ok = get().ferryBaseAircraftBatch(targeting.baseId, targetId, overrideStock);
+        if (ok) {
+          set({ tacticalTargeting: null });
+        }
+        return ok;
+      }
+      if (!targeting.ferryModelId) return false;
       const fromBase = state.bases[targeting.baseId];
       if (!fromBase) return false;
       const avail = fromBase.aircraftStock?.[targeting.ferryModelId] ?? 0;
@@ -561,7 +574,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
         targetKind,
         targetId,
         targeting.airstrikeMode,
-        targeting.customSortieStock
+        overrideStock ?? targeting.customSortieStock
       );
       if (!outcome) return false;
       set({
@@ -1362,6 +1375,93 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     return true;
   },
 
+  ferryBaseAircraftBatch: (fromBaseId, toBaseId, stock) => {
+    const state = get();
+    const rawFrom = state.bases[fromBaseId];
+    const rawTo = state.bases[toBaseId];
+    const fState = state.factions[state.playerFaction];
+    if (!rawFrom || !rawTo || fromBaseId === toBaseId) return false;
+    if (rawFrom.faction !== state.playerFaction || rawTo.faction !== state.playerFaction) return false;
+    if (rawTo.airfieldLevel < 1) return false;
+
+    const fromBase = hydrateBaseAircraftStock(
+      rawFrom,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+    const toBase = hydrateBaseAircraftStock(
+      rawTo,
+      fState.completedTechIds,
+      fState.customAircraftModels,
+      fState.activeCustomAircraftIds
+    );
+
+    const dist = getDistance(rawFrom.x, rawFrom.y, rawTo.x, rawTo.y);
+    let remainingRoom = Math.max(
+      0,
+      getBaseMaxAircraft(toBase) - getAircraftStockTotal(toBase.aircraftStock)
+    );
+    let remainingFuel = fromBase.fuel;
+
+    const nextFromStock = { ...(fromBase.aircraftStock ?? {}) };
+    const nextToStock = { ...(toBase.aircraftStock ?? {}) };
+    let totalMoved = 0;
+
+    for (const [modelId, reqRaw] of Object.entries(normalizeAircraftStock(stock))) {
+      if (remainingRoom <= 0 || remainingFuel < 2) break;
+      const model = findAircraftModel(modelId, fState.customAircraftModels);
+      if (!model || model.role === 'SEAPLANE') continue;
+      if (dist > model.combatRadiusPx) continue;
+      const avail = nextFromStock[modelId] ?? 0;
+      const maxByFuel = Math.floor(remainingFuel / 2);
+      const moveCount = Math.min(reqRaw, avail, remainingRoom, maxByFuel);
+      if (moveCount <= 0) continue;
+      nextFromStock[modelId] = avail - moveCount;
+      nextToStock[modelId] = (nextToStock[modelId] ?? 0) + moveCount;
+      remainingRoom -= moveCount;
+      remainingFuel -= moveCount * 2;
+      totalMoved += moveCount;
+    }
+
+    if (totalMoved <= 0) return false;
+
+    const updatedFrom = syncBaseAircraftCounts(
+      {
+        ...fromBase,
+        fuel: remainingFuel,
+        aircraftStock: nextFromStock,
+      },
+      fState.customAircraftModels
+    );
+    const updatedTo = syncBaseAircraftCounts(
+      {
+        ...toBase,
+        aircraftStock: nextToStock,
+      },
+      fState.customAircraftModels
+    );
+
+    set({
+      bases: {
+        ...state.bases,
+        [fromBaseId]: updatedFrom,
+        [toBaseId]: updatedTo,
+      },
+      lastStrikeEffect: {
+        id: Date.now(),
+        type: 'BASE_FERRY',
+        fromX: rawFrom.x,
+        fromY: rawFrom.y,
+        toX: rawTo.x,
+        toY: rawTo.y,
+        label: i18n.t('tactical.effects.ferryLabel', { count: totalMoved }),
+        timestamp: Date.now(),
+      },
+    });
+    return true;
+  },
+
   autoRefillCarrierFromBase: (fleetId, shipId) => {
     const state = get();
     const fleet = state.fleets[fleetId];
@@ -1911,7 +2011,7 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       if ((parsed.activePanel as string) === 'INTEL') {
         parsed.activePanel = 'TELEGRAM';
       }
-      for (const migFac of ['USSR', 'RM', 'ROC'] as Faction[]) {
+      for (const migFac of ['USSR', 'RM', 'ROC', 'FRA'] as Faction[]) {
         if (!parsed.factions[migFac]) {
           const initial = createInitialGameState(parsed.scenarioId, migFac);
           parsed.factions[migFac] = initial.factions[migFac];

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { getBaseAirGroupInfo, getFleetAirGroupInfo } from '../../data/aircraft';
+import {
+  getBaseAirGroupInfo,
+  getBaseAirstrikeEligibleAircraft,
+  getBaseFerryRangeInfo,
+  getFleetAirGroupInfo,
+} from '../../data/aircraft';
 import { createInitialGameState } from '../../data/scenarios';
 import { useGameStore } from '../../store/gameStore';
 import {
@@ -291,5 +296,96 @@ describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
     expect(useGameStore.getState().bases[origin.id].aircraftStock?.['ijn_a6m2']).toBe(10);
     expect(useGameStore.getState().bases[dest.id].aircraftStock?.['ijn_a6m2']).toBe(15);
     expect(useGameStore.getState().lastStrikeEffect?.type).toBe('BASE_FERRY');
+  });
+
+  it('uses longest-range base aircraft first for airstrike/ferry radii and filters eligible aircraft by target distance', () => {
+    const init = createInitialGameState('tora_1941', 'IJN');
+    const origin = {
+      ...init.bases['takao'],
+      airfieldLevel: 3,
+      fuel: 500,
+      ammo: 500,
+      // D3A: 165px, A6M2: 200px, B5N: 215px, Ki-57 transport: 290px
+      aircraftStock: { ijn_d3a: 12, ijn_a6m2: 18, ijn_b5n: 15, ijn_ki57: 6 },
+      landFighters: 18,
+      landBombers: 27,
+      landTransports: 6,
+    };
+    const enemyTarget = {
+      ...init.bases['manila'],
+      x: origin.x,
+      y: origin.y + 190, // beyond D3A (165), within A6M2 (200) & B5N (215)
+    };
+    const friendlyTarget = {
+      ...init.bases['kure'],
+      x: origin.x + 210, // beyond D3A (165) & A6M2 (200), within B5N (215) & Ki-57 (290)
+      y: origin.y,
+      airfieldLevel: 3,
+      aircraftStock: {},
+      landFighters: 0,
+      landBombers: 0,
+      landTransports: 0,
+    };
+
+    // 1. Base airstrike max radius uses longest-range bomber (B5N = 215px / 980km)
+    const airInfo = getBaseAirGroupInfo(origin, ['air_1'], 'ALL');
+    expect(airInfo.maxRadiusPx).toBe(215);
+    expect(airInfo.maxRadiusKm).toBe(980);
+    expect(airInfo.longestRangeBomberModel?.id).toBe('ijn_b5n');
+
+    // Only in-range combat aircraft (excluding D3A and Ki-57 transport) are eligible at 190px
+    const strikeEligible = getBaseAirstrikeEligibleAircraft(origin, ['air_1'], 190);
+    const strikeIds = strikeEligible.map((e) => e.model.id);
+    expect(strikeIds).toContain('ijn_b5n');
+    expect(strikeIds).toContain('ijn_a6m2');
+    expect(strikeIds).not.toContain('ijn_d3a');
+    expect(strikeIds).not.toContain('ijn_ki57');
+
+    // 2. Base ferry max radius uses longest-range aircraft (Ki-57 = 290px / 1350km)
+    const ferryInfo = getBaseFerryRangeInfo(origin, ['air_1']);
+    expect(ferryInfo.maxRadiusPx).toBe(290);
+    expect(ferryInfo.maxRadiusKm).toBe(1350);
+    expect(ferryInfo.longestRangeModel?.id).toBe('ijn_ki57');
+
+    // At 210px, only B5N (215px) and Ki-57 (290px) have sufficient range
+    const ferryEligible = getBaseFerryRangeInfo(origin, ['air_1'], undefined, undefined, 210);
+    expect(ferryEligible.entries.map((e) => e.model.id)).toEqual(['ijn_ki57', 'ijn_b5n']);
+
+    // 3. Execute range-first BASE_AIRSTRIKE with post-click selected aircraft
+    useGameStore.setState({
+      ...init,
+      bases: {
+        ...init.bases,
+        [origin.id]: origin,
+        [enemyTarget.id]: enemyTarget,
+        [friendlyTarget.id]: friendlyTarget,
+      },
+      tacticalTargeting: null,
+      lastStrikeEffect: null,
+    });
+
+    useGameStore.getState().startBaseAirstrikeTargeting(origin.id, 'ALL');
+    const strikeOk = useGameStore
+      .getState()
+      .executeTacticalStrike('BASE', enemyTarget.id, { ijn_b5n: 10, ijn_a6m2: 10 });
+    expect(strikeOk).toBe(true);
+    expect(useGameStore.getState().tacticalTargeting).toBeNull();
+    expect(useGameStore.getState().lastStrikeEffect?.type).toBe('BASE_AIRSTRIKE');
+
+    // 4. Execute range-first BASE_FERRY (no pre-selected model) with post-click batch selection
+    useGameStore.getState().startBaseFerryTargeting(origin.id);
+    expect(useGameStore.getState().tacticalTargeting?.type).toBe('BASE_FERRY');
+    expect(useGameStore.getState().tacticalTargeting?.ferryModelId).toBeUndefined();
+
+    // Passing out-of-range ijn_d3a alongside in-range ijn_ki57 & ijn_b5n: only in-range planes move
+    const ferryOk = useGameStore
+      .getState()
+      .executeTacticalStrike('BASE', friendlyTarget.id, { ijn_d3a: 5, ijn_ki57: 4, ijn_b5n: 5 });
+    expect(ferryOk).toBe(true);
+    expect(useGameStore.getState().tacticalTargeting).toBeNull();
+    expect(useGameStore.getState().bases[friendlyTarget.id].aircraftStock?.['ijn_ki57']).toBe(4);
+    expect(useGameStore.getState().bases[friendlyTarget.id].aircraftStock?.['ijn_b5n']).toBe(5);
+    expect(useGameStore.getState().bases[friendlyTarget.id].aircraftStock?.['ijn_d3a']).toBeUndefined();
+    expect(useGameStore.getState().bases[origin.id].aircraftStock?.['ijn_d3a']).toBe(12);
   });
 });
