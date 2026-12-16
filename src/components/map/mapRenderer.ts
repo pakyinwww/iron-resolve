@@ -5,7 +5,8 @@ import {
 import { createChart } from './coastTiles';
 import { chartTerrain } from './chartTerrain';
 import { getBaseName } from '../../i18n/helpers';
-import { Base, FACTION_META, Faction, Fleet } from '../../types/game';
+import { getDistance, getWrappedDeltaX } from '../../engine/pathfinding';
+import { Base, FACTION_META, Faction, Fleet, isHostile, StrikeVisualEffect } from '../../types/game';
 
 export interface StaticMapLabels {
   equator: string;
@@ -1051,4 +1052,258 @@ export function drawFleets(
 
     ctx.restore();
   }
+}
+
+/**
+ * Draws the Teitoku no Ketsudan II style tactical targeting overlay:
+ * dims everything outside the fleet's operational circle while keeping the
+ * strike/bombardment zone bright, with pulsing reticles on in-range hostile targets.
+ */
+export function drawTacticalRangeOverlay(
+  ctx: CanvasRenderingContext2D,
+  fleet: Fleet,
+  type: 'BOMBARD' | 'AIRSTRIKE',
+  radiusPx: number,
+  rangeLabel: string,
+  bases: Record<string, Base>,
+  fleets: Record<string, Fleet>,
+  scenarioId: string,
+  timeSec: number,
+  scale = 1
+): void {
+  if (radiusPx <= 0) return;
+
+  const isBombard = type === 'BOMBARD';
+  const ringColor = isBombard ? '#f59e0b' : '#38bdf8';
+  const accentColor = isBombard ? '#ef4444' : '#7dd3fc';
+  const fillTint = isBombard ? 'rgba(245, 158, 11, 0.07)' : 'rgba(56, 189, 248, 0.08)';
+
+  // Compute circle centers (handling horizontal wraparound near map edges)
+  const centers: Array<[number, number]> = [[fleet.x, fleet.y]];
+  if (fleet.x - radiusPx < 0) centers.push([fleet.x + WORLD_MAP_W, fleet.y]);
+  if (fleet.x + radiusPx > WORLD_MAP_W) centers.push([fleet.x - WORLD_MAP_W, fleet.y]);
+
+  ctx.save();
+
+  // 1. Dimmed outer veil with bright circular cutout (even-odd fill)
+  ctx.beginPath();
+  ctx.rect(-WORLD_MAP_W, -WORLD_MAP_H, WORLD_MAP_W * 3, WORLD_MAP_H * 3);
+  for (const [cx, cy] of centers) {
+    ctx.moveTo(cx + radiusPx, cy);
+    ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = 'rgba(3, 9, 18, 0.62)';
+  ctx.fill('evenodd');
+
+  // 2. Bright inner tint & tactical range rings
+  for (const [cx, cy] of centers) {
+    ctx.save();
+    ctx.fillStyle = fillTint;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner range ring (50% radius reference)
+    ctx.strokeStyle = isBombard ? 'rgba(245, 158, 11, 0.24)' : 'rgba(56, 189, 248, 0.24)';
+    ctx.lineWidth = 1 * scale;
+    ctx.setLineDash([4 * scale, 6 * scale]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, radiusPx * 0.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Rotating dashed inner perimeter
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(timeSec * (isBombard ? 0.12 : 0.18));
+    ctx.strokeStyle = isBombard ? 'rgba(239, 68, 68, 0.62)' : 'rgba(125, 211, 252, 0.62)';
+    ctx.lineWidth = 1.4 * scale;
+    ctx.setLineDash([8 * scale, 6 * scale]);
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(8, radiusPx - 3 * scale), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Main solid glowing perimeter
+    ctx.setLineDash([]);
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = 2.2 * scale;
+    ctx.shadowColor = ringColor;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radiusPx, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // 12 radial degree ticks along outer perimeter
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 1.4 * scale;
+    for (let i = 0; i < 12; i++) {
+      const ang = (i * Math.PI) / 6;
+      const tickLen = i % 3 === 0 ? 8 * scale : 4.5 * scale;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(ang) * (radiusPx - tickLen), cy + Math.sin(ang) * (radiusPx - tickLen));
+      ctx.lineTo(cx + Math.cos(ang) * radiusPx, cy + Math.sin(ang) * radiusPx);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // 3. Highlight in-range hostile bases and fleets with pulsing target reticles
+  const pulse = 1 + Math.sin(timeSec * 6) * 0.14;
+  const drawReticle = (tx: number, ty: number, r: number) => {
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.strokeStyle = '#ff4d4f';
+    ctx.lineWidth = 2.2 * scale;
+    ctx.shadowColor = '#ff4d4f';
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * pulse, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4 crosshair ticks
+    const tickIn = r * 0.65;
+    const tickOut = r * 1.32;
+    ctx.beginPath();
+    ctx.moveTo(-tickOut, 0);
+    ctx.lineTo(-tickIn, 0);
+    ctx.moveTo(tickIn, 0);
+    ctx.lineTo(tickOut, 0);
+    ctx.moveTo(0, -tickOut);
+    ctx.lineTo(0, -tickIn);
+    ctx.moveTo(0, tickIn);
+    ctx.lineTo(0, tickOut);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  for (const base of Object.values(bases)) {
+    if (!isHostile(fleet.faction, base.faction, scenarioId)) continue;
+    if (getDistance(fleet.x, fleet.y, base.x, base.y) <= radiusPx) {
+      drawReticle(base.x, base.y, 17 * scale);
+    }
+  }
+
+  const dockedOffsets: Record<string, number> = {};
+  for (const other of Object.values(fleets)) {
+    if (other.shipIds.length === 0) continue;
+    let ox = other.x;
+    let oy = other.y;
+    if (other.baseId) {
+      const count = dockedOffsets[other.baseId] ?? 0;
+      dockedOffsets[other.baseId] = count + 1;
+      ox += (20 + count * 18) * scale;
+      oy -= 16 * scale;
+    }
+    if (!isHostile(fleet.faction, other.faction, scenarioId)) continue;
+    if (getDistance(fleet.x, fleet.y, other.x, other.y) <= radiusPx) {
+      drawReticle(ox, oy, 16 * scale);
+    }
+  }
+
+  // 4. Range label pill at top of circle
+  if (rangeLabel) {
+    ctx.save();
+    ctx.font = `bold ${11 * scale}px "Noto Sans TC", sans-serif`;
+    const textW = ctx.measureText(rangeLabel).width;
+    const padX = 10 * scale;
+    const pillW = textW + padX * 2;
+    const pillH = 22 * scale;
+    const pillX = fleet.x - pillW / 2;
+    const pillY = Math.max(20, fleet.y - radiusPx - pillH - 8 * scale);
+
+    ctx.fillStyle = 'rgba(10, 22, 36, 0.92)';
+    traceRoundedRect(ctx, pillX, pillY, pillW, pillH, 5 * scale);
+    ctx.fill();
+    ctx.strokeStyle = ringColor;
+    ctx.lineWidth = 1.3 * scale;
+    traceRoundedRect(ctx, pillX, pillY, pillW, pillH, 5 * scale);
+    ctx.stroke();
+
+    ctx.fillStyle = isBombard ? '#fde68a' : '#bae6fd';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(rangeLabel, fleet.x, pillY + pillH / 2 + 0.5 * scale);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws a short-lived animated bombardment / airstrike trajectory and impact flash on the map.
+ */
+export function drawStrikeEffect(
+  ctx: CanvasRenderingContext2D,
+  effect: StrikeVisualEffect,
+  nowMs: number,
+  scale = 1
+): void {
+  const elapsed = nowMs - effect.timestamp;
+  const duration = 2600;
+  if (elapsed < 0 || elapsed > duration) return;
+
+  const progress = elapsed / duration;
+  const alpha = progress < 0.75 ? 1 : 1 - (progress - 0.75) / 0.25;
+  const isBombard = effect.type === 'BOMBARD';
+  const color = isBombard ? '#f97316' : '#38bdf8';
+
+  const dx = getWrappedDeltaX(effect.fromX, effect.toX);
+  const endX = effect.fromX + dx;
+  const endY = effect.toY;
+  const midX = (effect.fromX + endX) / 2;
+  const midY = (effect.fromY + endY) / 2 - Math.min(70, Math.hypot(dx, endY - effect.fromY) * 0.25);
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+
+  // Trajectory arc
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.2 * scale;
+  ctx.setLineDash(isBombard ? [6 * scale, 4 * scale] : [10 * scale, 5 * scale]);
+  ctx.beginPath();
+  ctx.moveTo(effect.fromX, effect.fromY);
+  ctx.quadraticCurveTo(midX, midY, endX, endY);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Expanding impact shockwave rings
+  const shockR = (8 + Math.min(1, progress * 2.2) * 28) * scale;
+  ctx.strokeStyle = isBombard ? '#fbbf24' : '#7dd3fc';
+  ctx.lineWidth = 2.4 * scale;
+  ctx.beginPath();
+  ctx.arc(effect.toX, effect.toY, shockR, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (progress < 0.45) {
+    const flashAlpha = 1 - progress / 0.45;
+    ctx.fillStyle = isBombard
+      ? `rgba(255, 196, 61, ${flashAlpha * 0.75})`
+      : `rgba(125, 211, 252, ${flashAlpha * 0.75})`;
+    ctx.beginPath();
+    ctx.arc(effect.toX, effect.toY, 16 * scale * (1 - progress), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Floating damage label
+  const floatY = effect.toY - (22 + progress * 22) * scale;
+  ctx.font = `bold ${12 * scale}px "Noto Sans TC", sans-serif`;
+  const textW = ctx.measureText(effect.label).width;
+  const boxW = textW + 16 * scale;
+  const boxH = 22 * scale;
+  ctx.fillStyle = 'rgba(10, 20, 34, 0.92)';
+  traceRoundedRect(ctx, effect.toX - boxW / 2, floatY - boxH / 2, boxW, boxH, 5 * scale);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4 * scale;
+  traceRoundedRect(ctx, effect.toX - boxW / 2, floatY - boxH / 2, boxW, boxH, 5 * scale);
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(effect.label, effect.toX, floatY + 0.5 * scale);
+
+  ctx.restore();
 }

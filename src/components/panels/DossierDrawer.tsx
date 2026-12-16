@@ -6,6 +6,7 @@ import {
   Anchor,
   CheckCircle2,
   Compass,
+  Crosshair,
   Droplets,
   FlaskConical,
   Navigation,
@@ -21,10 +22,12 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { getFleetAirGroupInfo } from '../../data/aircraft';
 import { SHIP_BLUEPRINTS } from '../../data/ships';
 import { TECH_TREE } from '../../data/tech';
 import { estimateRouteDays, findSeaRoute } from '../../engine/pathfinding';
 import { getFleetCargoCapacity, getFleetLstCapacity, getFleetSpeed } from '../../engine/simulation';
+import { getFleetBombardRange } from '../../engine/tacticalStrike';
 import {
   getBaseDailyFoodOutput,
   getBaseEffectiveDailyOutput,
@@ -47,7 +50,7 @@ import {
   getTechName,
 } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
-import { FACTION_META, FleetMission, isHostile, isNeutral } from '../../types/game';
+import { AirstrikeMode, FACTION_META, FleetMission, isHostile, isNeutral } from '../../types/game';
 
 export const DossierDrawer: React.FC = () => {
   const { t } = useTranslation();
@@ -382,14 +385,20 @@ const BasePanel: React.FC = () => {
 
 /* ==================== FLEET PANEL ==================== */
 const FleetPanel: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const selectedFleetId = useGameStore((s) => s.selectedFleetId);
   const fleets = useGameStore((s) => s.fleets);
   const ships = useGameStore((s) => s.ships);
   const bases = useGameStore((s) => s.bases);
   const admirals = useGameStore((s) => s.admirals);
+  const factions = useGameStore((s) => s.factions);
+  const dayCount = useGameStore((s) => s.dayCount);
   const playerFaction = useGameStore((s) => s.playerFaction);
   const scenarioId = useGameStore((s) => s.scenarioId);
+  const tacticalTargeting = useGameStore((s) => s.tacticalTargeting);
+  const startTacticalTargeting = useGameStore((s) => s.startTacticalTargeting);
+  const setTacticalAirstrikeMode = useGameStore((s) => s.setTacticalAirstrikeMode);
+  const cancelTacticalTargeting = useGameStore((s) => s.cancelTacticalTargeting);
   const dispatchFleet = useGameStore((s) => s.dispatchFleet);
   const setFleetStandingOrder = useGameStore((s) => s.setFleetStandingOrder);
   const embarkDivision = useGameStore((s) => s.embarkDivision);
@@ -403,6 +412,7 @@ const FleetPanel: React.FC = () => {
   const [targetBaseId, setTargetBaseId] = useState<string>('');
   const [mission, setMission] = useState<FleetMission>('MOVE');
   const [autoLoop, setAutoLoop] = useState(false);
+  const [preferredAirMode, setPreferredAirMode] = useState<AirstrikeMode>('ALL');
 
   const factionBases = Object.values(bases).filter((b) => !isNeutral(b.faction, playerFaction, scenarioId));
   const effectiveTarget = targetBaseId || factionBases.find((b) => b.id !== fleet?.baseId)?.id || '';
@@ -471,6 +481,187 @@ const FleetPanel: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Direct Tactical Actions (Bombard / Air Strike — no delegation required) */}
+      {isFriendly && (() => {
+        const completedTechIds = factions[fleet.faction]?.completedTechIds ?? [];
+        const isThisTargeting = tacticalTargeting?.fleetId === fleet.id;
+        const activeAirMode: AirstrikeMode =
+          isThisTargeting && tacticalTargeting.type === 'AIRSTRIKE'
+            ? tacticalTargeting.airstrikeMode
+            : preferredAirMode;
+        const bombardInfo = getFleetBombardRange(fleet, ships, completedTechIds);
+        const airInfo = getFleetAirGroupInfo(fleet, ships, completedTechIds, activeAirMode);
+        const bombardUsedToday = fleet.lastBombardDay === dayCount;
+        const airUsedToday = fleet.lastAirstrikeDay === dayCount;
+        const canBombard = bombardInfo.firepower > 0 && bombardInfo.hasAmmo && !bombardUsedToday;
+        const hasAnyBombers = airInfo.diveBombers + airInfo.torpedoBombers > 0;
+        const hasCarrierAmmo = fleetShips.some(
+          (sh) =>
+            sh.status === 'ACTIVE' &&
+            sh.hp > 0 &&
+            sh.ammo >= 10 &&
+            (activeAirMode === 'DIVE_BOMBER'
+              ? sh.airWing.diveBombers > 0
+              : activeAirMode === 'TORPEDO_BOMBER'
+                ? sh.airWing.torpedoBombers > 0
+                : sh.airWing.diveBombers + sh.airWing.torpedoBombers > 0)
+        );
+        const canAirstrike = airInfo.strikeBombers > 0 && hasCarrierAmmo && !airUsedToday;
+        const isBombardActive = isThisTargeting && tacticalTargeting.type === 'BOMBARD';
+        const isAirstrikeActive = isThisTargeting && tacticalTargeting.type === 'AIRSTRIKE';
+
+        const handleAirModeChange = (nextMode: AirstrikeMode) => {
+          setPreferredAirMode(nextMode);
+          if (isAirstrikeActive) {
+            setTacticalAirstrikeMode(nextMode);
+          }
+        };
+
+        const dbModelName =
+          i18n.language === 'en'
+            ? airInfo.diveBomberModel.englishName
+            : airInfo.diveBomberModel.name;
+        const tbModelName =
+          i18n.language === 'en'
+            ? airInfo.torpedoBomberModel.englishName
+            : airInfo.torpedoBomberModel.name;
+
+        return (
+          <div className="rounded border border-[#8c6d3f]/65 bg-[#fff8e8] p-3 shadow-sm">
+            <div className="mb-2 flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-bold text-[#102136]">
+                <Crosshair className="h-4 w-4 text-[#b82936]" />
+                {t('tactical.panelTitle')}
+              </div>
+              <span className="rounded bg-[#efe4cc] px-1.5 py-0.5 text-[10px] font-semibold text-[#5e4d36]">
+                {t('tactical.noDelegationBadge')}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                disabled={!canBombard && !isBombardActive}
+                onClick={() =>
+                  isBombardActive
+                    ? cancelTacticalTargeting()
+                    : startTacticalTargeting(fleet.id, 'BOMBARD')
+                }
+                className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  isBombardActive
+                    ? 'border-[#b82936] bg-[#b82936] text-white shadow-inner'
+                    : 'border-[#8c6d3f] bg-[#102136] text-[#f5d57a] hover:bg-[#193250]'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <Swords className="h-3.5 w-3.5" />
+                  {isBombardActive ? t('tactical.bombardActiveBtn') : t('tactical.bombardBtn')}
+                </span>
+                <span className="mt-0.5 font-mono text-[10px] font-normal opacity-90">
+                  {bombardUsedToday
+                    ? t('tactical.usedToday')
+                    : bombardInfo.firepower <= 0
+                      ? t('tactical.noGuns')
+                      : !bombardInfo.hasAmmo
+                        ? t('tactical.noAmmo')
+                        : t('tactical.rangeKm', { km: bombardInfo.radiusKm })}
+                </span>
+              </button>
+
+              <button
+                disabled={!canAirstrike && !isAirstrikeActive}
+                onClick={() =>
+                  isAirstrikeActive
+                    ? cancelTacticalTargeting()
+                    : startTacticalTargeting(fleet.id, 'AIRSTRIKE', activeAirMode)
+                }
+                className={`flex flex-col items-center justify-center rounded border px-2 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  isAirstrikeActive
+                    ? 'border-[#0ea5e9] bg-[#0369a1] text-white shadow-inner'
+                    : 'border-[#2d6a9f] bg-[#163a5c] text-[#bae6fd] hover:bg-[#1d4b75]'
+                }`}
+              >
+                <span className="flex items-center gap-1">
+                  <Plane className="h-3.5 w-3.5" />
+                  {isAirstrikeActive ? t('tactical.airstrikeActiveBtn') : t('tactical.airstrikeBtn')}
+                </span>
+                <span className="mt-0.5 font-mono text-[10px] font-normal opacity-90">
+                  {airUsedToday
+                    ? t('tactical.usedToday')
+                    : !hasAnyBombers
+                      ? t('tactical.noCarrierPlanes')
+                      : !hasCarrierAmmo
+                        ? t('tactical.noAmmo')
+                        : t('tactical.radiusKm', { km: airInfo.radiusKm })}
+                </span>
+              </button>
+            </div>
+
+            {hasAnyBombers && (
+              <div className="mt-2.5 rounded border border-[#2d6a9f]/30 bg-[#eef6fb] p-2 text-[10px] text-[#102136]">
+                <div className="mb-1 flex items-center justify-between font-bold text-[#163a5c]">
+                  <span>{t('tactical.aircraftRadiusTitle')}</span>
+                  <span className="font-mono text-[#0369a1]">
+                    {t('tactical.radiusKm', { km: airInfo.radiusKm })}
+                  </span>
+                </div>
+                <div className="space-y-0.5 font-mono text-[10px] text-[#2c4a66]">
+                  <div>
+                    {t('tactical.diveBomberLine', {
+                      model: dbModelName,
+                      km: airInfo.diveBomberModel.combatRadiusKm,
+                      count: airInfo.diveBombers,
+                    })}
+                  </div>
+                  <div>
+                    {t('tactical.torpedoBomberLine', {
+                      model: tbModelName,
+                      km: airInfo.torpedoBomberModel.combatRadiusKm,
+                      count: airInfo.torpedoBombers,
+                    })}
+                  </div>
+                </div>
+                <div className="mt-1.5 grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'ALL', label: t('tactical.airModeAll'), count: airInfo.diveBombers + airInfo.torpedoBombers },
+                      { id: 'DIVE_BOMBER', label: t('tactical.airModeDive'), count: airInfo.diveBombers },
+                      { id: 'TORPEDO_BOMBER', label: t('tactical.airModeTorpedo'), count: airInfo.torpedoBombers },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      disabled={opt.count === 0}
+                      onClick={() => handleAirModeChange(opt.id)}
+                      className={`rounded border px-1.5 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-40 ${
+                        activeAirMode === opt.id
+                          ? 'border-[#0369a1] bg-[#0369a1] text-white'
+                          : 'border-[#2d6a9f]/40 bg-white text-[#163a5c] hover:bg-[#dbeafe]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {isThisTargeting && (
+              <div className="mt-2 flex items-center justify-between rounded bg-[#102136] px-2.5 py-1.5 text-[11px] text-[#f5d57a]">
+                <span>
+                  {isBombardActive ? t('tactical.selectBombardHint') : t('tactical.selectAirstrikeHint')}
+                </span>
+                <button
+                  onClick={cancelTacticalTargeting}
+                  className="ml-2 shrink-0 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-white/25"
+                >
+                  {t('tactical.cancelBtn')}
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Dispatch Order Form */}
       {isFriendly && (

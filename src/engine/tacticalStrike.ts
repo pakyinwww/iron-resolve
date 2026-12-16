@@ -1,0 +1,680 @@
+import { getFleetAirGroupInfo } from '../data/aircraft';
+import { formatGameDate } from '../data/scenarios';
+import i18n from '../i18n';
+import { getBaseName, getFleetName, getShipName } from '../i18n/helpers';
+import {
+  AirstrikeMode,
+  Base,
+  Fleet,
+  GameState,
+  isHostile,
+  Regiment,
+  Ship,
+  StrikeVisualEffect,
+  TelegramMessage,
+} from '../types/game';
+import { getFactionTechBonuses } from './battle';
+import { getDistance } from './pathfinding';
+
+export interface BombardRangeInfo {
+  radiusPx: number;
+  radiusKm: number;
+  firepower: number;
+  hasAmmo: boolean;
+}
+
+/**
+ * Computes a fleet's direct naval bombardment range (in map pixels & display km)
+ * based on its heaviest active surface warship class and fire-control radar tech.
+ */
+export function getFleetBombardRange(
+  fleet: Fleet,
+  ships: Record<string, Ship>,
+  completedTechIds: string[]
+): BombardRangeInfo {
+  const activeShips = fleet.shipIds
+    .map((id) => ships[id])
+    .filter((s) => s && s.status === 'ACTIVE' && s.hp > 0);
+
+  let baseRadiusPx = 0;
+  let firepower = 0;
+  let hasAmmo = false;
+
+  for (const sh of activeShips) {
+    if (sh.firepower > 0) {
+      firepower += sh.firepower;
+      if (sh.ammo >= 10) hasAmmo = true;
+    }
+    if (sh.shipClass === 'BB') {
+      baseRadiusPx = Math.max(baseRadiusPx, 88);
+    } else if (sh.shipClass === 'CA' || sh.shipClass === 'CL') {
+      baseRadiusPx = Math.max(baseRadiusPx, 70);
+    } else if (sh.firepower > 0) {
+      baseRadiusPx = Math.max(baseRadiusPx, 54);
+    }
+  }
+
+  if (baseRadiusPx > 0 && completedTechIds.includes('radar_2')) {
+    baseRadiusPx += 12;
+  }
+
+  // Approximate tactical bombardment envelope display (km)
+  const radiusKm = Math.round(baseRadiusPx * 0.45);
+  return { radiusPx: baseRadiusPx, radiusKm, firepower, hasAmmo };
+}
+
+export function isTargetInRange(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  radiusPx: number
+): boolean {
+  if (radiusPx <= 0) return false;
+  return getDistance(fromX, fromY, toX, toY) <= radiusPx;
+}
+
+export type TacticalReadiness =
+  | { ok: true }
+  | { ok: false; reason: 'NO_SHIPS' | 'NO_AMMO' | 'NO_PLANES' | 'ALREADY_USED_TODAY' | 'NOT_PLAYER' };
+
+export function checkBombardReadiness(state: GameState, fleetId: string): TacticalReadiness {
+  const fleet = state.fleets[fleetId];
+  if (!fleet || fleet.faction !== state.playerFaction) return { ok: false, reason: 'NOT_PLAYER' };
+  const techIds = state.factions[fleet.faction]?.completedTechIds ?? [];
+  const info = getFleetBombardRange(fleet, state.ships, techIds);
+  if (info.firepower <= 0) return { ok: false, reason: 'NO_SHIPS' };
+  if (!info.hasAmmo) return { ok: false, reason: 'NO_AMMO' };
+  if (fleet.lastBombardDay === state.dayCount) return { ok: false, reason: 'ALREADY_USED_TODAY' };
+  return { ok: true };
+}
+
+export function checkAirstrikeReadiness(
+  state: GameState,
+  fleetId: string,
+  mode: AirstrikeMode = 'ALL'
+): TacticalReadiness {
+  const fleet = state.fleets[fleetId];
+  if (!fleet || fleet.faction !== state.playerFaction) return { ok: false, reason: 'NOT_PLAYER' };
+  const techIds = state.factions[fleet.faction]?.completedTechIds ?? [];
+  const airInfo = getFleetAirGroupInfo(fleet, state.ships, techIds, mode);
+  if (airInfo.strikeBombers <= 0) return { ok: false, reason: 'NO_PLANES' };
+
+  const hasCarrierAmmo = fleet.shipIds.some((sid) => {
+    const sh = state.ships[sid];
+    if (!sh || sh.status !== 'ACTIVE' || sh.hp <= 0 || sh.ammo < 10) return false;
+    if (mode === 'DIVE_BOMBER') return sh.airWing.diveBombers > 0;
+    if (mode === 'TORPEDO_BOMBER') return sh.airWing.torpedoBombers > 0;
+    return sh.airWing.diveBombers + sh.airWing.torpedoBombers > 0;
+  });
+  if (!hasCarrierAmmo) return { ok: false, reason: 'NO_AMMO' };
+  if (fleet.lastAirstrikeDay === state.dayCount) return { ok: false, reason: 'ALREADY_USED_TODAY' };
+  return { ok: true };
+}
+
+function makeSeededRng(seedInit: number): () => number {
+  let seed = seedInit >>> 0;
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+}
+
+function cloneShips(ships: Record<string, Ship>): Record<string, Ship> {
+  const out: Record<string, Ship> = {};
+  for (const [k, s] of Object.entries(ships)) {
+    out[k] = { ...s, airWing: { ...s.airWing } };
+  }
+  return out;
+}
+
+function cloneFleets(fleets: Record<string, Fleet>): Record<string, Fleet> {
+  const out: Record<string, Fleet> = {};
+  for (const [k, f] of Object.entries(fleets)) {
+    out[k] = { ...f, shipIds: [...f.shipIds], route: [...f.route] };
+  }
+  return out;
+}
+
+function applyBaseGarrisonDamage(
+  state: GameState,
+  baseId: string,
+  baseFaction: Base['faction'],
+  garrisonDmg: number
+): { regiments: Record<string, Regiment>; actualDmg: number } {
+  const regiments: Record<string, Regiment> = {};
+  for (const [k, r] of Object.entries(state.regiments ?? {})) {
+    regiments[k] = { ...r };
+  }
+
+  let remaining = Math.max(0, Math.round(garrisonDmg));
+  let actualDmg = 0;
+
+  for (const div of Object.values(state.divisions ?? {})) {
+    if (div.baseId !== baseId || div.faction !== baseFaction) continue;
+    for (const rid of div.regimentIds) {
+      if (remaining <= 0) break;
+      const r = regiments[rid];
+      if (!r || r.status !== 'ACTIVE' || r.hp <= 0) continue;
+      const take = Math.min(r.hp - 1, remaining);
+      if (take > 0) {
+        r.hp -= take;
+        r.org = Math.max(10, r.org - Math.round(take * 0.25));
+        remaining -= take;
+        actualDmg += take;
+      }
+    }
+  }
+
+  return { regiments, actualDmg };
+}
+
+export interface TacticalStrikeOutcome {
+  nextState: GameState;
+  effect: StrikeVisualEffect;
+}
+
+/**
+ * Executes a direct naval bombardment (炮擊) against a hostile base or fleet
+ * within the fleet's gunnery range circle — no delegation required.
+ */
+export function executeDirectBombardment(
+  state: GameState,
+  fleetId: string,
+  targetKind: 'BASE' | 'FLEET',
+  targetId: string
+): TacticalStrikeOutcome | null {
+  const ready = checkBombardReadiness(state, fleetId);
+  if (!ready.ok) return null;
+
+  const fleet = state.fleets[fleetId];
+  const techIds = state.factions[fleet.faction]?.completedTechIds ?? [];
+  const tech = getFactionTechBonuses(techIds);
+  const rangeInfo = getFleetBombardRange(fleet, state.ships, techIds);
+
+  const targetBase = targetKind === 'BASE' ? state.bases[targetId] : null;
+  const targetFleet = targetKind === 'FLEET' ? state.fleets[targetId] : null;
+
+  if (targetKind === 'BASE') {
+    if (!targetBase || !isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
+    if (!isTargetInRange(fleet.x, fleet.y, targetBase.x, targetBase.y, rangeInfo.radiusPx)) return null;
+  } else {
+    if (!targetFleet || targetFleet.shipIds.length === 0) return null;
+    if (!isHostile(fleet.faction, targetFleet.faction, state.scenarioId)) return null;
+    if (!isTargetInRange(fleet.x, fleet.y, targetFleet.x, targetFleet.y, rangeInfo.radiusPx)) return null;
+  }
+
+  const rng = makeSeededRng(state.dayCount * 977 + fleet.shipIds.length * 31 + Math.round(fleet.x));
+  const ships = cloneShips(state.ships);
+  const fleets = cloneFleets(state.fleets);
+  const bases: Record<string, Base> = { ...state.bases };
+  let regiments = state.regiments;
+
+  const atkAdmiral = fleet.admiralId ? state.admirals[fleet.admiralId] : null;
+  const admMult = atkAdmiral ? 0.88 + atkAdmiral.surface / 220 : 1.0;
+
+  let rawGunPower = 0;
+  const firingShips: Ship[] = [];
+  for (const sid of fleet.shipIds) {
+    const sh = ships[sid];
+    if (!sh || sh.status !== 'ACTIVE' || sh.hp <= 0 || sh.firepower <= 0 || sh.ammo < 10) continue;
+    const hpFactor = 0.5 + 0.5 * (sh.hp / sh.maxHp);
+    rawGunPower += sh.firepower * hpFactor;
+    const ammoCost = sh.shipClass === 'BB' ? 28 : sh.shipClass === 'CA' ? 20 : 14;
+    sh.ammo = Math.max(0, sh.ammo - ammoCost);
+    firingShips.push(sh);
+  }
+
+  if (firingShips.length === 0) return null;
+
+  const totalPower = rawGunPower * 1.45 * admMult * (1 + tech.firepower / 100);
+  fleets[fleetId].lastBombardDay = state.dayCount;
+
+  const dateStr = formatGameDate(state.startDate, state.dayCount);
+  const fleetName = getFleetName(fleet);
+  let title = '';
+  let body = '';
+  let label = '';
+  let toX = fleet.x;
+  let toY = fleet.y;
+
+  if (targetKind === 'BASE' && targetBase) {
+    toX = targetBase.x;
+    toY = targetBase.y;
+    const baseCopy: Base = { ...targetBase };
+    const variance = 0.85 + rng() * 0.3;
+    const bombardDmg = Math.max(15, Math.round(totalPower * 0.42 * variance));
+
+    // Damage fuel/ammo depots, parked aircraft, and garrison divisions
+    const fuelBurn = Math.min(baseCopy.fuel, Math.round(bombardDmg * 2.4));
+    const ammoBurn = Math.min(baseCopy.ammo, Math.round(bombardDmg * 1.8));
+    baseCopy.fuel -= fuelBurn;
+    baseCopy.ammo -= ammoBurn;
+
+    const airDestroyed = Math.min(
+      baseCopy.landFighters + baseCopy.landBombers,
+      Math.floor(bombardDmg / 38)
+    );
+    if (airDestroyed > 0) {
+      const fLoss = Math.min(baseCopy.landFighters, Math.ceil(airDestroyed * 0.5));
+      const bLoss = Math.min(baseCopy.landBombers, airDestroyed - fLoss);
+      baseCopy.landFighters -= fLoss;
+      baseCopy.landBombers -= bLoss;
+    }
+
+    // Heavy bombardment can degrade fortifications
+    let fortDegraded = false;
+    if (baseCopy.fortLevel > 1 && bombardDmg >= 140 && rng() < 0.45) {
+      baseCopy.fortLevel = Math.max(1, baseCopy.fortLevel - 1);
+      fortDegraded = true;
+    }
+
+    const garrisonRes = applyBaseGarrisonDamage(state, baseCopy.id, baseCopy.faction, Math.round(bombardDmg * 0.45));
+    regiments = garrisonRes.regiments;
+    bases[baseCopy.id] = baseCopy;
+
+    // Coastal battery return fire
+    let counterDmg = 0;
+    const shoreFire = baseCopy.fortLevel * 28;
+    if (shoreFire > 0 && firingShips.length > 0) {
+      const hits = Math.min(firingShips.length, Math.max(1, Math.ceil(baseCopy.fortLevel / 2)));
+      for (let i = 0; i < hits; i++) {
+        const victim = firingShips[Math.floor(rng() * firingShips.length)];
+        const mitigation = 1 - Math.min(0.55, victim.armor / 180);
+        const d = Math.max(4, Math.round((shoreFire / hits) * mitigation * (0.7 + rng() * 0.5)));
+        victim.hp = Math.max(1, victim.hp - d);
+        counterDmg += d;
+      }
+    }
+
+    const baseName = getBaseName(baseCopy);
+    title = i18n.t('tactical.telegrams.bombardBaseTitle', { fleet: fleetName, base: baseName });
+    body = i18n.t('tactical.telegrams.bombardBaseBody', {
+      fleet: fleetName,
+      base: baseName,
+      dmg: bombardDmg,
+      fuel: fuelBurn,
+      ammo: ammoBurn,
+      garrison: garrisonRes.actualDmg,
+      counterDmg,
+      fortNote: fortDegraded ? i18n.t('tactical.telegrams.fortDegraded') : '',
+    });
+    label = i18n.t('tactical.effects.bombardLabel', { dmg: bombardDmg });
+  } else if (targetKind === 'FLEET' && targetFleet) {
+    toX = targetFleet.x;
+    toY = targetFleet.y;
+    const defShips = targetFleet.shipIds
+      .map((id) => ships[id])
+      .filter((s) => s && s.status === 'ACTIVE' && s.hp > 0);
+    if (defShips.length === 0) return null;
+
+    const salvoCount = Math.min(defShips.length, Math.max(1, Math.ceil(firingShips.length * 0.75)));
+    const powerPerSalvo = totalPower / salvoCount;
+    let totalDmg = 0;
+    const sunkNames: string[] = [];
+
+    for (let i = 0; i < salvoCount; i++) {
+      const alive = defShips.filter((s) => s.hp > 0 && s.status === 'ACTIVE');
+      if (alive.length === 0) break;
+      const target = alive[Math.floor(rng() * alive.length)];
+      const mitigation = 1 - Math.min(0.55, target.armor / 180);
+      const dmg = Math.max(10, Math.round(powerPerSalvo * mitigation * (0.78 + rng() * 0.44)));
+      target.hp = Math.max(0, target.hp - dmg);
+      totalDmg += dmg;
+      if (target.hp <= 0) {
+        target.status = 'SUNK';
+        target.fleetId = null;
+        sunkNames.push(getShipName(target));
+      }
+    }
+
+    // Remove sunk ships from enemy fleet
+    fleets[targetFleet.id].shipIds = fleets[targetFleet.id].shipIds.filter(
+      (sid) => ships[sid] && ships[sid].status !== 'SUNK'
+    );
+
+    // Light counter-fire from surviving enemy ships
+    let counterDmg = 0;
+    const survivingDef = defShips.filter((s) => s.status === 'ACTIVE' && s.hp > 0 && s.ammo >= 10);
+    if (survivingDef.length > 0) {
+      const defPower = survivingDef.reduce((acc, s) => acc + s.firepower * 0.45, 0);
+      const counterHits = Math.min(firingShips.length, Math.max(1, Math.ceil(survivingDef.length * 0.4)));
+      for (let i = 0; i < counterHits; i++) {
+        const victim = firingShips[Math.floor(rng() * firingShips.length)];
+        const mitigation = 1 - Math.min(0.55, victim.armor / 180);
+        const d = Math.max(4, Math.round((defPower / counterHits) * mitigation * (0.7 + rng() * 0.4)));
+        victim.hp = Math.max(1, victim.hp - d);
+        counterDmg += d;
+      }
+    }
+
+    const defFleetName = getFleetName(targetFleet);
+    const sunkNote =
+      sunkNames.length > 0
+        ? i18n.t('tactical.telegrams.sunkNote', { ships: sunkNames.join('、') })
+        : '';
+    title = i18n.t('tactical.telegrams.bombardFleetTitle', { fleet: fleetName, target: defFleetName });
+    body = i18n.t('tactical.telegrams.bombardFleetBody', {
+      fleet: fleetName,
+      target: defFleetName,
+      dmg: totalDmg,
+      sunkNote,
+      counterDmg,
+    });
+    label = i18n.t('tactical.effects.bombardLabel', { dmg: totalDmg });
+  }
+
+  const telegram: TelegramMessage = {
+    id: `tg_bombard_${state.dayCount}_${Date.now()}`,
+    day: state.dayCount,
+    dateStr,
+    title,
+    body,
+    category: 'BATTLE',
+    read: false,
+  };
+
+  return {
+    nextState: {
+      ...state,
+      ships,
+      fleets,
+      bases,
+      regiments,
+      telegrams: [telegram, ...state.telegrams].slice(0, 60),
+    },
+    effect: {
+      id: Date.now(),
+      type: 'BOMBARD',
+      fromX: fleet.x,
+      fromY: fleet.y,
+      toX,
+      toY,
+      label,
+      timestamp: Date.now(),
+    },
+  };
+}
+
+/**
+ * Executes a direct carrier air strike (空襲) against a hostile base or fleet
+ * within the selected aircraft model's combat radius — no delegation required.
+ */
+export function executeDirectAirstrike(
+  state: GameState,
+  fleetId: string,
+  targetKind: 'BASE' | 'FLEET',
+  targetId: string,
+  mode: AirstrikeMode = 'ALL'
+): TacticalStrikeOutcome | null {
+  const ready = checkAirstrikeReadiness(state, fleetId, mode);
+  if (!ready.ok) return null;
+
+  const fleet = state.fleets[fleetId];
+  const techIds = state.factions[fleet.faction]?.completedTechIds ?? [];
+  const tech = getFactionTechBonuses(techIds);
+  const airInfo = getFleetAirGroupInfo(fleet, state.ships, techIds, mode);
+
+  const targetBase = targetKind === 'BASE' ? state.bases[targetId] : null;
+  const targetFleet = targetKind === 'FLEET' ? state.fleets[targetId] : null;
+
+  if (targetKind === 'BASE') {
+    if (!targetBase || !isHostile(fleet.faction, targetBase.faction, state.scenarioId)) return null;
+    if (!isTargetInRange(fleet.x, fleet.y, targetBase.x, targetBase.y, airInfo.radiusPx)) return null;
+  } else {
+    if (!targetFleet || targetFleet.shipIds.length === 0) return null;
+    if (!isHostile(fleet.faction, targetFleet.faction, state.scenarioId)) return null;
+    if (!isTargetInRange(fleet.x, fleet.y, targetFleet.x, targetFleet.y, airInfo.radiusPx)) return null;
+  }
+
+  const rng = makeSeededRng(state.dayCount * 1301 + airInfo.strikeBombers * 19 + Math.round(fleet.y));
+  const ships = cloneShips(state.ships);
+  const fleets = cloneFleets(state.fleets);
+  const bases: Record<string, Base> = { ...state.bases };
+  let regiments = state.regiments;
+
+  const atkAdmiral = fleet.admiralId ? state.admirals[fleet.admiralId] : null;
+  const admMult = atkAdmiral ? 0.88 + atkAdmiral.air / 200 : 1.0;
+
+  // Check if escort fighters have enough combat radius to accompany the strike
+  const targetX = targetBase ? targetBase.x : targetFleet!.x;
+  const targetY = targetBase ? targetBase.y : targetFleet!.y;
+  const targetDist = getDistance(fleet.x, fleet.y, targetX, targetY);
+  const escortFighters = airInfo.fighterModel.combatRadiusPx >= targetDist ? airInfo.fighters : 0;
+
+  // Gather participating carriers & strike power
+  let strikePower = 0;
+  let torpedoRatio = 0;
+  let totalTorpBombers = 0;
+  let totalDiveBombers = 0;
+  const carrierShips: Ship[] = [];
+
+  for (const sid of fleet.shipIds) {
+    const sh = ships[sid];
+    if (!sh || sh.status !== 'ACTIVE' || sh.hp <= 0 || sh.ammo < 10) continue;
+    const db = mode === 'TORPEDO_BOMBER' ? 0 : sh.airWing.diveBombers;
+    const tb = mode === 'DIVE_BOMBER' ? 0 : sh.airWing.torpedoBombers;
+    if (db + tb <= 0) continue;
+
+    totalDiveBombers += db;
+    totalTorpBombers += tb;
+    strikePower +=
+      db * 6.8 * airInfo.diveBomberModel.attackPower +
+      tb * 7.6 * airInfo.torpedoBomberModel.attackPower;
+    sh.ammo = Math.max(0, sh.ammo - 22);
+    carrierShips.push(sh);
+  }
+
+  if (carrierShips.length === 0 || totalDiveBombers + totalTorpBombers <= 0) return null;
+
+  torpedoRatio = totalTorpBombers / (totalDiveBombers + totalTorpBombers);
+  const weatherMult = state.weatherGlobal === 'TYPHOON' ? 0.65 : state.weatherGlobal === 'MONSOON' ? 0.85 : 1.0;
+  const rawAttack = strikePower * admMult * (1 + tech.airAttack / 100) * weatherMult;
+
+  fleets[fleetId].lastAirstrikeDay = state.dayCount;
+
+  const dateStr = formatGameDate(state.startDate, state.dayCount);
+  const fleetName = getFleetName(fleet);
+  const modelSummary = airInfo.activeBomberModels
+    .map((m) => (i18n.language === 'en' ? m.englishName : m.name))
+    .join(' + ');
+
+  let title = '';
+  let body = '';
+  let label = '';
+
+  if (targetKind === 'BASE' && targetBase) {
+    const baseCopy: Base = { ...targetBase };
+    const defFighters = baseCopy.landFighters;
+    const defAa = baseCopy.fortLevel * 30 + baseCopy.airfieldLevel * 12;
+
+    const capReduction = Math.min(
+      0.58,
+      (defFighters / Math.max(20, escortFighters + totalDiveBombers + totalTorpBombers)) * 0.5
+    );
+    const aaReduction = Math.min(0.4, defAa / 1100);
+    const effectivePower = rawAttack * (1 - capReduction) * (1 - aaReduction);
+
+    // Attacker plane losses
+    const lossRatio = Math.min(0.38, 0.06 + capReduction * 0.32 + aaReduction * 0.22);
+    let planesLost = 0;
+    for (const sh of carrierShips) {
+      if (mode !== 'TORPEDO_BOMBER' && sh.airWing.diveBombers > 0) {
+        const lost = Math.min(sh.airWing.diveBombers, Math.round(sh.airWing.diveBombers * lossRatio));
+        sh.airWing.diveBombers -= lost;
+        planesLost += lost;
+      }
+      if (mode !== 'DIVE_BOMBER' && sh.airWing.torpedoBombers > 0) {
+        const lost = Math.min(sh.airWing.torpedoBombers, Math.round(sh.airWing.torpedoBombers * lossRatio));
+        sh.airWing.torpedoBombers -= lost;
+        planesLost += lost;
+      }
+      if (escortFighters > 0 && sh.airWing.fighters > 0) {
+        const fLost = Math.min(sh.airWing.fighters, Math.round(sh.airWing.fighters * lossRatio * 0.65));
+        sh.airWing.fighters -= fLost;
+        planesLost += fLost;
+      }
+    }
+
+    // Defender base damage
+    const airDmg = Math.max(15, Math.round(effectivePower * 0.52 * (0.85 + rng() * 0.3)));
+    const defFightersLost = Math.min(
+      baseCopy.landFighters,
+      Math.round((escortFighters * 0.22 + airDmg * 0.03) * (0.8 + rng() * 0.4))
+    );
+    const defBombersLost = Math.min(
+      baseCopy.landBombers,
+      Math.round((airDmg / 28) * (0.7 + rng() * 0.5))
+    );
+    baseCopy.landFighters -= defFightersLost;
+    baseCopy.landBombers -= defBombersLost;
+
+    const fuelBurn = Math.min(baseCopy.fuel, Math.round(airDmg * 2.8));
+    const ammoBurn = Math.min(baseCopy.ammo, Math.round(airDmg * 2.0));
+    baseCopy.fuel -= fuelBurn;
+    baseCopy.ammo -= ammoBurn;
+
+    const garrisonRes = applyBaseGarrisonDamage(state, baseCopy.id, baseCopy.faction, Math.round(airDmg * 0.42));
+    regiments = garrisonRes.regiments;
+    bases[baseCopy.id] = baseCopy;
+
+    const baseName = getBaseName(baseCopy);
+    title = i18n.t('tactical.telegrams.airstrikeBaseTitle', { fleet: fleetName, base: baseName });
+    body = i18n.t('tactical.telegrams.airstrikeBaseBody', {
+      fleet: fleetName,
+      models: modelSummary,
+      base: baseName,
+      dmg: airDmg,
+      enemyAirLost: defFightersLost + defBombersLost,
+      garrison: garrisonRes.actualDmg,
+      planesLost,
+    });
+    label = i18n.t('tactical.effects.airstrikeLabel', { dmg: airDmg });
+  } else if (targetKind === 'FLEET' && targetFleet) {
+    const defShips = targetFleet.shipIds
+      .map((id) => ships[id])
+      .filter((s) => s && s.status === 'ACTIVE' && s.hp > 0);
+    if (defShips.length === 0) return null;
+
+    const defTech = getFactionTechBonuses(state.factions[targetFleet.faction]?.completedTechIds ?? []);
+    let defFighters = 0;
+    let defAa = 0;
+    for (const ds of defShips) {
+      defFighters += ds.airWing.fighters;
+      defAa += ds.aa;
+    }
+    defAa = defAa * (1 + defTech.aa / 100);
+
+    const capReduction = Math.min(
+      0.58,
+      (defFighters / Math.max(20, escortFighters + totalDiveBombers + totalTorpBombers)) * 0.52
+    );
+    const aaReduction = Math.min(0.42, defAa / 1150);
+    const effectivePower = rawAttack * (1 - capReduction) * (1 - aaReduction);
+
+    // Attacker plane losses
+    const lossRatio = Math.min(0.4, 0.07 + capReduction * 0.32 + aaReduction * 0.24);
+    let planesLost = 0;
+    for (const sh of carrierShips) {
+      if (mode !== 'TORPEDO_BOMBER' && sh.airWing.diveBombers > 0) {
+        const lost = Math.min(sh.airWing.diveBombers, Math.round(sh.airWing.diveBombers * lossRatio));
+        sh.airWing.diveBombers -= lost;
+        planesLost += lost;
+      }
+      if (mode !== 'DIVE_BOMBER' && sh.airWing.torpedoBombers > 0) {
+        const lost = Math.min(sh.airWing.torpedoBombers, Math.round(sh.airWing.torpedoBombers * lossRatio));
+        sh.airWing.torpedoBombers -= lost;
+        planesLost += lost;
+      }
+      if (escortFighters > 0 && sh.airWing.fighters > 0) {
+        const fLost = Math.min(sh.airWing.fighters, Math.round(sh.airWing.fighters * lossRatio * 0.65));
+        sh.airWing.fighters -= fLost;
+        planesLost += fLost;
+      }
+    }
+
+    // Defender CAP fighter losses
+    if (defFighters > 0 && escortFighters > 0) {
+      const capLossRatio = Math.min(0.35, 0.1 + (escortFighters / Math.max(15, defFighters)) * 0.12);
+      for (const ds of defShips) {
+        if (ds.airWing.fighters > 0) {
+          ds.airWing.fighters = Math.max(0, ds.airWing.fighters - Math.round(ds.airWing.fighters * capLossRatio));
+        }
+      }
+    }
+
+    // Apply bomb & torpedo hits to enemy ships
+    const salvoCount = Math.min(defShips.length, Math.max(1, Math.ceil((totalDiveBombers + totalTorpBombers) / 16)));
+    const powerPerSalvo = effectivePower / salvoCount;
+    let totalDmg = 0;
+    const sunkNames: string[] = [];
+
+    for (let i = 0; i < salvoCount; i++) {
+      const alive = defShips.filter((s) => s.hp > 0 && s.status === 'ACTIVE');
+      if (alive.length === 0) break;
+      const target = alive[Math.floor(rng() * alive.length)];
+      // Torpedoes penetrate armor better than bombs
+      const armorDivisor = 180 + torpedoRatio * 80;
+      const mitigation = 1 - Math.min(0.48, target.armor / armorDivisor);
+      const dmg = Math.max(12, Math.round(powerPerSalvo * mitigation * (0.78 + rng() * 0.44)));
+      target.hp = Math.max(0, target.hp - dmg);
+      totalDmg += dmg;
+      if (target.hp <= 0) {
+        target.status = 'SUNK';
+        target.fleetId = null;
+        sunkNames.push(getShipName(target));
+      }
+    }
+
+    fleets[targetFleet.id].shipIds = fleets[targetFleet.id].shipIds.filter(
+      (sid) => ships[sid] && ships[sid].status !== 'SUNK'
+    );
+
+    const defFleetName = getFleetName(targetFleet);
+    const sunkNote =
+      sunkNames.length > 0
+        ? i18n.t('tactical.telegrams.sunkNote', { ships: sunkNames.join('、') })
+        : '';
+    title = i18n.t('tactical.telegrams.airstrikeFleetTitle', { fleet: fleetName, target: defFleetName });
+    body = i18n.t('tactical.telegrams.airstrikeFleetBody', {
+      fleet: fleetName,
+      models: modelSummary,
+      target: defFleetName,
+      dmg: totalDmg,
+      sunkNote,
+      planesLost,
+    });
+    label = i18n.t('tactical.effects.airstrikeLabel', { dmg: totalDmg });
+  }
+
+  const telegram: TelegramMessage = {
+    id: `tg_airstrike_${state.dayCount}_${Date.now()}`,
+    day: state.dayCount,
+    dateStr,
+    title,
+    body,
+    category: 'BATTLE',
+    read: false,
+  };
+
+  return {
+    nextState: {
+      ...state,
+      ships,
+      fleets,
+      bases,
+      regiments,
+      telegrams: [telegram, ...state.telegrams].slice(0, 60),
+    },
+    effect: {
+      id: Date.now(),
+      type: 'AIRSTRIKE',
+      fromX: fleet.x,
+      fromY: fleet.y,
+      toX: targetX,
+      toY: targetY,
+      label,
+      timestamp: Date.now(),
+    },
+  };
+}

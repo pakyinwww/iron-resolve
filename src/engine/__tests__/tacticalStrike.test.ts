@@ -1,0 +1,117 @@
+import { describe, expect, it } from 'vitest';
+import { getFleetAirGroupInfo } from '../../data/aircraft';
+import { createInitialGameState } from '../../data/scenarios';
+import {
+  checkAirstrikeReadiness,
+  checkBombardReadiness,
+  executeDirectAirstrike,
+  executeDirectBombardment,
+  getFleetBombardRange,
+} from '../tacticalStrike';
+
+describe('Tactical Bombardment & Carrier Airstrike (Direct Orders)', () => {
+  it('computes bombardment radius by ship class and fire-control radar tech', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
+    const bbFleet = state.fleets['ijn_f2']; // Combined Fleet with Yamato/Nagato (BB)
+    const ssFleet = state.fleets['ijn_f4']; // Submarines
+
+    const bbRange = getFleetBombardRange(bbFleet, state.ships, []);
+    const ssRange = getFleetBombardRange(ssFleet, state.ships, []);
+    const bbRangeWithRadar = getFleetBombardRange(bbFleet, state.ships, ['radar_1', 'radar_2']);
+
+    expect(bbRange.radiusPx).toBe(88);
+    expect(ssRange.radiusPx).toBe(54);
+    expect(bbRange.radiusPx).toBeGreaterThan(ssRange.radiusPx);
+    expect(bbRangeWithRadar.radiusPx).toBe(bbRange.radiusPx + 12);
+  });
+
+  it('computes airstrike combat radius from aircraft models, strike mode, and aviation tech', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
+    const cvFleet = state.fleets['ijn_f1']; // 1st Carrier Strike Force
+
+    const allInfo = getFleetAirGroupInfo(cvFleet, state.ships, [], 'ALL');
+    const dbInfo = getFleetAirGroupInfo(cvFleet, state.ships, [], 'DIVE_BOMBER');
+    const tbInfo = getFleetAirGroupInfo(cvFleet, state.ships, [], 'TORPEDO_BOMBER');
+
+    // Early IJN: D3A Val (740km / 165px) vs B5N Kate (980km / 215px)
+    expect(dbInfo.diveBomberModel.id).toBe('ijn_d3a');
+    expect(tbInfo.torpedoBomberModel.id).toBe('ijn_b5n');
+    expect(tbInfo.radiusPx).toBeGreaterThan(dbInfo.radiusPx);
+    // Combined wave is bounded by shortest-range participating bomber (D3A)
+    expect(allInfo.radiusPx).toBe(dbInfo.radiusPx);
+    expect(allInfo.radiusKm).toBe(740);
+
+    // Researching air_1 upgrades D3A -> D4Y Suisei and B5N -> B6N Tenzan, expanding radius
+    const upgradedDb = getFleetAirGroupInfo(cvFleet, state.ships, ['air_1'], 'DIVE_BOMBER');
+    const upgradedTb = getFleetAirGroupInfo(cvFleet, state.ships, ['air_1'], 'TORPEDO_BOMBER');
+    expect(upgradedDb.diveBomberModel.id).toBe('ijn_d4y');
+    expect(upgradedTb.torpedoBomberModel.id).toBe('ijn_b6n');
+    expect(upgradedDb.radiusPx).toBeGreaterThan(dbInfo.radiusPx);
+    expect(upgradedTb.radiusPx).toBeGreaterThan(tbInfo.radiusPx);
+  });
+
+  it('executes direct bombardment only within range and enforces daily cooldown', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
+    const fleet = state.fleets['ijn_f2'];
+    const targetBase = state.bases['pearl_harbor'];
+
+    // Out of range initially
+    expect(executeDirectBombardment(state, fleet.id, 'BASE', targetBase.id)).toBeNull();
+
+    // Move fleet within bombardment circle of Pearl Harbor
+    fleet.baseId = null;
+    fleet.x = targetBase.x - 40;
+    fleet.y = targetBase.y + 10;
+
+    expect(checkBombardReadiness(state, fleet.id)).toEqual({ ok: true });
+    const ammoBefore = state.ships[fleet.shipIds[0]].ammo;
+    const fuelBefore = targetBase.fuel;
+
+    const outcome = executeDirectBombardment(state, fleet.id, 'BASE', targetBase.id);
+    expect(outcome).not.toBeNull();
+    expect(outcome!.effect.type).toBe('BOMBARD');
+    expect(outcome!.nextState.bases[targetBase.id].fuel).toBeLessThan(fuelBefore);
+    expect(outcome!.nextState.ships[fleet.shipIds[0]].ammo).toBeLessThan(ammoBefore);
+    expect(outcome!.nextState.fleets[fleet.id].lastBombardDay).toBe(state.dayCount);
+
+    // Cannot bombard again on the same day
+    expect(checkBombardReadiness(outcome!.nextState, fleet.id)).toEqual({
+      ok: false,
+      reason: 'ALREADY_USED_TODAY',
+    });
+    expect(executeDirectBombardment(outcome!.nextState, fleet.id, 'BASE', targetBase.id)).toBeNull();
+  });
+
+  it('respects aircraft model combat radius when executing direct airstrike on enemy fleet', () => {
+    const state = createInitialGameState('tora_1941', 'IJN');
+    const cvFleet = state.fleets['ijn_f1'];
+    const enemyFleet = state.fleets['usn_f1'];
+
+    // Place enemy fleet at distance 190px:
+    // Outside D3A Val radius (165px), but INSIDE B5N Kate torpedo bomber radius (215px)!
+    cvFleet.baseId = null;
+    cvFleet.x = 1200;
+    cvFleet.y = 450;
+    enemyFleet.baseId = null;
+    enemyFleet.x = 1390;
+    enemyFleet.y = 450;
+
+    expect(checkAirstrikeReadiness(state, cvFleet.id, 'ALL')).toEqual({ ok: true });
+    // Mixed wave (limited by D3A 165px) and Dive Bomber only cannot reach 190px
+    expect(executeDirectAirstrike(state, cvFleet.id, 'FLEET', enemyFleet.id, 'ALL')).toBeNull();
+    expect(executeDirectAirstrike(state, cvFleet.id, 'FLEET', enemyFleet.id, 'DIVE_BOMBER')).toBeNull();
+
+    // Torpedo Bomber only (B5N Kate 215px) CAN reach 190px!
+    const enemyHpBefore = enemyFleet.shipIds.reduce((acc, sid) => acc + state.ships[sid].hp, 0);
+    const outcome = executeDirectAirstrike(state, cvFleet.id, 'FLEET', enemyFleet.id, 'TORPEDO_BOMBER');
+    expect(outcome).not.toBeNull();
+    expect(outcome!.effect.type).toBe('AIRSTRIKE');
+
+    const enemyHpAfter = enemyFleet.shipIds.reduce(
+      (acc, sid) => acc + (outcome!.nextState.ships[sid]?.hp ?? 0),
+      0
+    );
+    expect(enemyHpAfter).toBeLessThan(enemyHpBefore);
+    expect(outcome!.nextState.fleets[cvFleet.id].lastAirstrikeDay).toBe(state.dayCount);
+  });
+});

@@ -328,6 +328,41 @@ export interface Fleet {
     toBaseId: string;
   } | null;
   detected: boolean;
+  lastBombardDay?: number;
+  lastAirstrikeDay?: number;
+}
+
+export type AircraftRole = 'FIGHTER' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER';
+
+export type AirstrikeMode = 'ALL' | 'DIVE_BOMBER' | 'TORPEDO_BOMBER';
+
+export interface AircraftModel {
+  id: string;
+  name: string;
+  englishName: string;
+  faction: Faction;
+  role: AircraftRole;
+  combatRadiusKm: number;
+  combatRadiusPx: number;
+  attackPower: number;
+  requiredTechId?: string;
+}
+
+export interface TacticalTargetingState {
+  type: 'BOMBARD' | 'AIRSTRIKE';
+  fleetId: string;
+  airstrikeMode: AirstrikeMode;
+}
+
+export interface StrikeVisualEffect {
+  id: number;
+  type: 'BOMBARD' | 'AIRSTRIKE';
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  label: string;
+  timestamp: number;
 }
 
 export type TechCategory = 'RADAR' | 'AVIATION' | 'ORDNANCE';

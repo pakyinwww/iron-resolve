@@ -22,6 +22,7 @@ import { createShipFromBlueprint, getBlueprint } from '../data/ships';
 import { createRegiment, REGIMENT_SPECS } from '../data/regiments';
 import { TECH_TREE } from '../data/tech';
 import {
+  AirstrikeMode,
   ArmyDivision,
   BaseFacilityKey,
   Faction,
@@ -33,7 +34,9 @@ import {
   LandTactic,
   RegimentType,
   StandingOrder,
+  StrikeVisualEffect,
   TacticalStance,
+  TacticalTargetingState,
 } from '../types/game';
 import {
   findConnectingLine,
@@ -66,10 +69,13 @@ import {
 } from '../engine/council';
 import { findSeaRoute } from '../engine/pathfinding';
 import { advanceOneDay, getFleetCargoCapacity, getFleetLstCapacity } from '../engine/simulation';
+import { executeDirectAirstrike, executeDirectBombardment } from '../engine/tacticalStrike';
 
 const SAVE_KEY = 'iron_ocean_save_v1';
 
 interface GameActions {
+  tacticalTargeting: TacticalTargetingState | null;
+  lastStrikeEffect: StrikeVisualEffect | null;
   sendLand: (lineId: string, reverse: boolean) => void;
   upgradeLandLineRail: (lineId: string) => void;
   startScenario: (scenarioId: string, faction: Faction) => void;
@@ -88,6 +94,14 @@ interface GameActions {
     autoLoop?: boolean
   ) => void;
   dispatchFleetToSea: (fleetId: string, x: number, y: number) => void;
+  startTacticalTargeting: (
+    fleetId: string,
+    type: 'BOMBARD' | 'AIRSTRIKE',
+    airstrikeMode?: AirstrikeMode
+  ) => void;
+  setTacticalAirstrikeMode: (mode: AirstrikeMode) => void;
+  cancelTacticalTargeting: () => void;
+  executeTacticalStrike: (targetKind: 'BASE' | 'FLEET', targetId: string) => boolean;
   setFleetStandingOrder: (fleetId: string, order: StandingOrder | null) => void;
   embarkDivision: (fleetId: string, divisionId: string) => void;
   disembarkDivision: (fleetId: string, divisionId: string) => void;
@@ -134,6 +148,8 @@ defaultState.screen = 'TITLE';
 
 export const useGameStore = create<GameState & GameActions>((set, get) => ({
   ...defaultState,
+  tacticalTargeting: null,
+  lastStrikeEffect: null,
   sendLand: (id, reverse) => set(state => dispatchLand(state, id, reverse)),
 
   upgradeLandLineRail: (lineId) => {
@@ -198,11 +214,11 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
 
   startScenario: (scenarioId, faction) => {
     const next = createInitialGameState(scenarioId, faction);
-    set(next);
+    set({ ...next, tacticalTargeting: null, lastStrikeEffect: null });
   },
 
   returnToTitle: () => {
-    set({ screen: 'TITLE', speed: 0 });
+    set({ screen: 'TITLE', speed: 0, tacticalTargeting: null, lastStrikeEffect: null });
   },
 
   setSpeed: (speed) => set({ speed }),
@@ -217,13 +233,18 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
     set({
       selectedBaseId: baseId,
       activePanel: baseId ? 'BASE' : 'NONE',
+      tacticalTargeting: null,
     }),
 
   selectFleet: (fleetId) =>
-    set({
+    set((state) => ({
       selectedFleetId: fleetId,
       activePanel: fleetId ? 'FLEET' : 'NONE',
-    }),
+      tacticalTargeting:
+        state.tacticalTargeting && state.tacticalTargeting.fleetId === fleetId
+          ? state.tacticalTargeting
+          : null,
+    })),
 
   setActivePanel: (panel) => set({ activePanel: panel }),
 
@@ -336,6 +357,52 @@ export const useGameStore = create<GameState & GameActions>((set, get) => ({
       fleets: { ...state.fleets, [fleetId]: updatedFleet },
       telegrams: [telegram, ...state.telegrams].slice(0, 60),
     });
+  },
+
+  startTacticalTargeting: (fleetId, type, airstrikeMode = 'ALL') => {
+    const state = get();
+    const fleet = state.fleets[fleetId];
+    if (!fleet || fleet.faction !== state.playerFaction || fleet.shipIds.length === 0) return;
+    set({
+      selectedFleetId: fleetId,
+      tacticalTargeting: { type, fleetId, airstrikeMode },
+    });
+  },
+
+  setTacticalAirstrikeMode: (mode) => {
+    set((state) =>
+      state.tacticalTargeting
+        ? { tacticalTargeting: { ...state.tacticalTargeting, airstrikeMode: mode } }
+        : {}
+    );
+  },
+
+  cancelTacticalTargeting: () => set({ tacticalTargeting: null }),
+
+  executeTacticalStrike: (targetKind, targetId) => {
+    const state = get();
+    const targeting = state.tacticalTargeting;
+    if (!targeting) return false;
+
+    const outcome =
+      targeting.type === 'BOMBARD'
+        ? executeDirectBombardment(state, targeting.fleetId, targetKind, targetId)
+        : executeDirectAirstrike(
+            state,
+            targeting.fleetId,
+            targetKind,
+            targetId,
+            targeting.airstrikeMode
+          );
+
+    if (!outcome) return false;
+
+    set({
+      ...outcome.nextState,
+      tacticalTargeting: null,
+      lastStrikeEffect: outcome.effect,
+    });
+    return true;
   },
 
   setFleetStandingOrder: (fleetId, order) => {

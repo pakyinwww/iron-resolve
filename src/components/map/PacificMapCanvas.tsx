@@ -1,18 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Compass, Crosshair, Globe, Minus, Plus, RotateCcw, TrainFront } from 'lucide-react';
+import { Compass, Crosshair, Globe, Minus, Plane, Plus, RotateCcw, Swords, TrainFront, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { getFleetAirGroupInfo } from '../../data/aircraft';
 import { isPointOnLand } from './coastTiles';
 import { drawArmyDivisions, drawLandRoutes } from './landRoutes';
 import { WORLD_MAP_H, WORLD_MAP_W } from '../../data/landmasses';
+import { getFleetBombardRange, isTargetInRange } from '../../engine/tacticalStrike';
 import { getBaseName, getFleetName, getMissionLabel } from '../../i18n/helpers';
 import { useGameStore } from '../../store/gameStore';
-import { Base, Fleet, isHostile, isNeutral } from '../../types/game';
+import { AirstrikeMode, Base, Fleet, isHostile, isNeutral } from '../../types/game';
 import {
   buildStaticMapCanvas,
   drawBases,
   drawFleetRoutes,
   drawFleets,
   drawSeaLanes,
+  drawStrikeEffect,
+  drawTacticalRangeOverlay,
 } from './mapRenderer';
 
 const MAP_W = WORLD_MAP_W;
@@ -51,6 +55,11 @@ export const PacificMapCanvas: React.FC = () => {
   const selectFleet = useGameStore((s) => s.selectFleet);
   const dispatchFleet = useGameStore((s) => s.dispatchFleet);
   const dispatchFleetToSea = useGameStore((s) => s.dispatchFleetToSea);
+  const tacticalTargeting = useGameStore((s) => s.tacticalTargeting);
+  const lastStrikeEffect = useGameStore((s) => s.lastStrikeEffect);
+  const cancelTacticalTargeting = useGameStore((s) => s.cancelTacticalTargeting);
+  const setTacticalAirstrikeMode = useGameStore((s) => s.setTacticalAirstrikeMode);
+  const executeTacticalStrike = useGameStore((s) => s.executeTacticalStrike);
 
   const [camera, setCamera] = useState({ x: 0, y: 0, zoom: 0.82 });
   const [waypointMode, setWaypointMode] = useState(false);
@@ -100,7 +109,13 @@ export const PacificMapCanvas: React.FC = () => {
     playerFaction,
     scenarioId,
     factions,
+    tacticalTargeting,
+    lastStrikeEffect,
+    language: i18n.language,
     supplyTag: t('map.supplyTag'),
+    tacticalBombardRangeLabel: (km: number) => t('tactical.mapBombardLabel', { km }),
+    tacticalAirRangeLabel: (models: string, km: number) =>
+      t('tactical.mapAirstrikeLabel', { models, km }),
   });
 
   renderStateRef.current = {
@@ -114,8 +129,24 @@ export const PacificMapCanvas: React.FC = () => {
     playerFaction,
     scenarioId,
     factions,
+    tacticalTargeting,
+    lastStrikeEffect,
+    language: i18n.language,
     supplyTag: t('map.supplyTag'),
+    tacticalBombardRangeLabel: (km: number) => t('tactical.mapBombardLabel', { km }),
+    tacticalAirRangeLabel: (models: string, km: number) =>
+      t('tactical.mapAirstrikeLabel', { models, km }),
   };
+
+  // Cancel tactical targeting with Escape key
+  useEffect(() => {
+    if (!tacticalTargeting) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cancelTacticalTargeting();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [tacticalTargeting, cancelTacticalTargeting]);
 
   // Build or rebuild cached static chart when language changes
   useEffect(() => {
@@ -248,6 +279,56 @@ export const PacificMapCanvas: React.FC = () => {
           scale
         );
 
+        // 6. Tactical Bombardment / Airstrike Range Circle (darkened outside, bright inside)
+        if (st.tacticalTargeting) {
+          const tFleet = st.fleets[st.tacticalTargeting.fleetId];
+          if (tFleet && tFleet.shipIds.length > 0) {
+            const techIds = st.factions[tFleet.faction]?.completedTechIds ?? [];
+            if (st.tacticalTargeting.type === 'BOMBARD') {
+              const bInfo = getFleetBombardRange(tFleet, st.ships, techIds);
+              drawTacticalRangeOverlay(
+                ctx,
+                tFleet,
+                'BOMBARD',
+                bInfo.radiusPx,
+                st.tacticalBombardRangeLabel(bInfo.radiusKm),
+                st.bases,
+                st.fleets,
+                st.scenarioId,
+                timeSec,
+                scale
+              );
+            } else {
+              const aInfo = getFleetAirGroupInfo(
+                tFleet,
+                st.ships,
+                techIds,
+                st.tacticalTargeting.airstrikeMode
+              );
+              const modelNames = aInfo.activeBomberModels
+                .map((m) => (st.language === 'en' ? m.englishName : m.name))
+                .join(' / ');
+              drawTacticalRangeOverlay(
+                ctx,
+                tFleet,
+                'AIRSTRIKE',
+                aInfo.radiusPx,
+                st.tacticalAirRangeLabel(modelNames, aInfo.radiusKm),
+                st.bases,
+                st.fleets,
+                st.scenarioId,
+                timeSec,
+                scale
+              );
+            }
+          }
+        }
+
+        // 7. Animated Tactical Strike Trajectory & Impact Effect
+        if (st.lastStrikeEffect) {
+          drawStrikeEffect(ctx, st.lastStrikeEffect, Date.now(), scale);
+        }
+
         ctx.restore();
       }
 
@@ -338,15 +419,35 @@ export const PacificMapCanvas: React.FC = () => {
 
     const hit = findHit(e.clientX, e.clientY);
     if (!rect) return;
+
+    const getTacticalHoverSuffix = (tx: number, ty: number, targetFaction: Fleet['faction']): string => {
+      if (!tacticalTargeting) return '';
+      const tFleet = fleets[tacticalTargeting.fleetId];
+      if (!tFleet || !isHostile(tFleet.faction, targetFaction, scenarioId)) return '';
+      const techIds = factions[tFleet.faction]?.completedTechIds ?? [];
+      const radiusPx =
+        tacticalTargeting.type === 'BOMBARD'
+          ? getFleetBombardRange(tFleet, ships, techIds).radiusPx
+          : getFleetAirGroupInfo(tFleet, ships, techIds, tacticalTargeting.airstrikeMode).radiusPx;
+      const inRange = isTargetInRange(tFleet.x, tFleet.y, tx, ty, radiusPx);
+      if (inRange) {
+        return tacticalTargeting.type === 'BOMBARD'
+          ? ` · ${t('tactical.hoverInRangeBombard')}`
+          : ` · ${t('tactical.hoverInRangeAirstrike')}`;
+      }
+      return ` · ${t('tactical.hoverOutOfRange')}`;
+    };
+
     if (hit.fleet) {
       setHoveredInfo({
         x: e.clientX - rect.left + 14,
         y: e.clientY - rect.top - 10,
         title: `${getFleetName(hit.fleet)} (${hit.fleet.faction})`,
-        subtitle: t('map.hoverFleetSubtitle', {
-          count: hit.fleet.shipIds.length,
-          mission: getMissionLabel(hit.fleet.mission),
-        }),
+        subtitle:
+          t('map.hoverFleetSubtitle', {
+            count: hit.fleet.shipIds.length,
+            mission: getMissionLabel(hit.fleet.mission),
+          }) + getTacticalHoverSuffix(hit.fleet.x, hit.fleet.y, hit.fleet.faction),
       });
     } else if (hit.base) {
       const locBaseName = getBaseName(hit.base);
@@ -362,12 +463,13 @@ export const PacificMapCanvas: React.FC = () => {
         x: e.clientX - rect.left + 14,
         y: e.clientY - rect.top - 10,
         title,
-        subtitle: t('map.hoverBaseSubtitle', {
-          faction: hit.base.faction,
-          fuel: hit.base.fuel,
-          ammo: hit.base.ammo,
-          garrison: stationedCount,
-        }),
+        subtitle:
+          t('map.hoverBaseSubtitle', {
+            faction: hit.base.faction,
+            fuel: hit.base.fuel,
+            ammo: hit.base.ammo,
+            garrison: stationedCount,
+          }) + getTacticalHoverSuffix(hit.base.x, hit.base.y, hit.base.faction),
       });
     } else {
       setHoveredInfo(null);
@@ -400,6 +502,15 @@ export const PacificMapCanvas: React.FC = () => {
   const handleMouseUp = (e: React.MouseEvent) => {
     setDragging(false);
     if (!dragStartRef.current.moved) {
+      if (tacticalTargeting && e.button === 0) {
+        const hit = findHit(e.clientX, e.clientY);
+        if (hit.fleet && isHostile(playerFaction, hit.fleet.faction, scenarioId)) {
+          executeTacticalStrike('FLEET', hit.fleet.id);
+        } else if (hit.base && isHostile(playerFaction, hit.base.faction, scenarioId)) {
+          executeTacticalStrike('BASE', hit.base.id);
+        }
+        return;
+      }
       if (waypointMode && e.button === 0) {
         if (issueMapOrderAt(e.clientX, e.clientY)) {
           setWaypointMode(false);
@@ -417,6 +528,10 @@ export const PacificMapCanvas: React.FC = () => {
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (tacticalTargeting) {
+      cancelTacticalTargeting();
+      return;
+    }
     issueMapOrderAt(e.clientX, e.clientY);
   };
 
@@ -485,9 +600,80 @@ export const PacificMapCanvas: React.FC = () => {
         }}
         onWheel={handleWheel}
         className={`block h-full w-full ${
-          waypointMode ? 'cursor-crosshair' : dragging ? 'cursor-grabbing' : 'cursor-grab'
+          tacticalTargeting || waypointMode
+            ? 'cursor-crosshair'
+            : dragging
+              ? 'cursor-grabbing'
+              : 'cursor-grab'
         }`}
       />
+
+      {/* Tactical Targeting Top Banner */}
+      {tacticalTargeting && (() => {
+        const tFleet = fleets[tacticalTargeting.fleetId];
+        if (!tFleet) return null;
+        const techIds = factions[tFleet.faction]?.completedTechIds ?? [];
+        const isBombard = tacticalTargeting.type === 'BOMBARD';
+        const bInfo = isBombard ? getFleetBombardRange(tFleet, ships, techIds) : null;
+        const aInfo = !isBombard
+          ? getFleetAirGroupInfo(tFleet, ships, techIds, tacticalTargeting.airstrikeMode)
+          : null;
+        return (
+          <div className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-3 rounded-md border border-[#f59e0b]/80 bg-[#0c1b2e]/95 px-4 py-2 text-xs text-[#f3e6c8] shadow-2xl backdrop-blur-md">
+            <div className="flex items-center gap-1.5 font-bold">
+              {isBombard ? (
+                <Swords className="h-4 w-4 text-[#f59e0b]" />
+              ) : (
+                <Plane className="h-4 w-4 text-[#38bdf8]" />
+              )}
+              <span className={isBombard ? 'text-[#fde68a]' : 'text-[#bae6fd]'}>
+                {isBombard
+                  ? t('tactical.bannerBombard', {
+                      fleet: getFleetName(tFleet),
+                      km: bInfo?.radiusKm ?? 0,
+                    })
+                  : t('tactical.bannerAirstrike', {
+                      fleet: getFleetName(tFleet),
+                      km: aInfo?.radiusKm ?? 0,
+                    })}
+              </span>
+            </div>
+
+            {!isBombard && aInfo && (
+              <div className="flex items-center gap-1 border-l border-[#c5a059]/35 pl-2.5">
+                {(
+                  [
+                    { id: 'ALL', label: t('tactical.airModeAll'), count: aInfo.diveBombers + aInfo.torpedoBombers },
+                    { id: 'DIVE_BOMBER', label: t('tactical.airModeDive'), count: aInfo.diveBombers },
+                    { id: 'TORPEDO_BOMBER', label: t('tactical.airModeTorpedo'), count: aInfo.torpedoBombers },
+                  ] as Array<{ id: AirstrikeMode; label: string; count: number }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    disabled={opt.count === 0}
+                    onClick={() => setTacticalAirstrikeMode(opt.id)}
+                    className={`rounded px-2 py-0.5 text-[10px] font-bold transition-colors disabled:opacity-35 ${
+                      tacticalTargeting.airstrikeMode === opt.id
+                        ? 'bg-[#0284c7] text-white'
+                        : 'bg-white/10 text-[#cbd5e1] hover:bg-white/20'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              onClick={cancelTacticalTargeting}
+              className="flex items-center gap-1 rounded bg-[#b82936] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-[#991f2a]"
+            >
+              <X className="h-3.5 w-3.5" />
+              {t('tactical.cancelBtn')}
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Hover Tooltip */}
       {hoveredInfo && (
